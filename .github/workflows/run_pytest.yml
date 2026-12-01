@@ -1,3 +1,4 @@
+
 name: Run pytest
 
 on:
@@ -6,11 +7,7 @@ on:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +18,9 @@ jobs:
           pixi-version: latest
           cache: true
           locked: false
-          environments: nsbi-env
 
-      - name: Install dependencies
+      - name: Install CPU dependencies
         run: pixi install -e nsbi-env
 
       - name: Run tests
-        run: pixi run -e nsbi-env pytest 
+        run: pixi run -e nsbi-env pytest
