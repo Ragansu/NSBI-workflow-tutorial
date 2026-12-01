@@ -27,6 +27,9 @@ def test_init_and_poi_check(mock_config_dict, mock_config_manager):
 
 def test_normfactor_modifiers(mock_config_manager):
     """Test filtering of normfactors by region and sample."""
+    normfactor = mock_config_manager.config["NormFactors"][0]
+    normfactor["Region"] = normfactor.pop("Regions")
+
     with patch(
         "nsbi_common_utils.configuration.ConfigManager",
         return_value=mock_config_manager,
