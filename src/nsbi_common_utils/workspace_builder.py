@@ -100,7 +100,7 @@ class WorkspaceBuilder:
                                 sample            : dict[str, Any],
                                 systematic_dict   : dict[str, Any],
                                 nominal_data      : np.array,
-                                type_of_fit: str) -> list[dict[str, Any]]:
+                                type_of_fit       : str) -> list[dict[str, Any]]:
         """Build a NormPlusShape modifier for one systematic on one sample.
 
         Histograms the up/down systematic variations, divides by the nominal to obtain variation ratios, and (for unbinned channels) attaches paths to the pre-computed density-ratio arrays.
@@ -118,7 +118,7 @@ class WorkspaceBuilder:
             Single systematic entry from the YAML config (has ``"Name"``).
         nominal_data : np.ndarray
             Nominal histogram bin counts used to normalise the variations.
-        type_of_fit : ``"binned"`` or ``"unbinned"``
+        type_of_fit : ``"binned"`` or ``"unbinned"`` or ``"multibinned"``
             Determines whether density-ratio file paths are included.
 
         Returns
@@ -126,35 +126,87 @@ class WorkspaceBuilder:
         list of dict
             A single-element list containing the modifier dictionary with keys ``"name"``, ``"type": "normplusshape"``, and ``"data"``.
         """
-        syst_name                      = systematic_dict["Name"]
-        
-        channel_name    = region["Name"]
-        sample_name     = sample["Name"]
-        sample_path     = sample["SamplePath"]
-        region_variable = region["Variable"]
-        region_binning  = region["Binning"]
+
+        syst_name = systematic_dict["Name"]
+
+        sample_name = sample["Name"]
 
         variation_data = {}
 
         for direction in ["Up", "Dn"]:
 
             key_syst            = syst_name + '_' + direction
-            
+
             weights             = dataset[key_syst][sample_name]["weights"].to_numpy()
-            
-            feature_var         = np.clip(dataset[key_syst][sample_name][region_variable],
-                                                          np.amin(region_binning), np.amax(region_binning))
-            
-            syst_var_data, _       = np.histogram(feature_var, weights = weights, bins = region_binning)
+
+            # ----------------------------------------------------------
+            # Multibinned
+            # ----------------------------------------------------------
+            if type_of_fit == "multibinned":
+
+                region_variables = region["Variables"]
+                region_binning = region["Binning"]
+
+                # Build (N_events, N_variables) array
+                feature_arr = np.column_stack([
+                    dataset[key_syst][sample_name][variable].to_numpy()
+                    for variable in region_variables
+                ])
+
+                # Binning follows the order of Variables
+                bins = [
+                    region_binning[variable]
+                    for variable in region_variables
+                ]
+
+                syst_var_data, _ = np.histogramdd(
+                    feature_arr,
+                    bins=bins,
+                    weights=weights
+                )
+
+                # Flatten using the same convention as the nominal
+                syst_var_data = syst_var_data.flatten()
+
+            # ----------------------------------------------------------
+            # Existing 1D behaviour
+            # ----------------------------------------------------------
+            else:
+
+                region_variable = region["Variable"]
+                region_binning = region["Binning"]
+
+                feature_var = np.clip(
+                    dataset[key_syst][sample_name][region_variable],
+                    np.amin(region_binning),
+                    np.amax(region_binning)
+                )
+
+                syst_var_data, _ = np.histogram(
+                    feature_var,
+                    weights=weights,
+                    bins=region_binning
+                )
 
             variation_data[direction] = syst_var_data / nominal_data
 
-        if type_of_fit == "binned":
-        
-            modifiers = [{"name": syst_name,
-                          "type": "normplusshape",
-                          "data": {"hi_data": list(variation_data["Up"]),
-                                   "lo_data": list(variation_data["Dn"])}}]
+        # --------------------------------------------------------------
+        # Binned / multibinned
+        # --------------------------------------------------------------
+        if type_of_fit in ["binned", "multibinned"]:
+
+            modifiers = [{
+                "name": syst_name,
+                "type": "normplusshape",
+                "data": {
+                    "hi_data": list(variation_data["Up"]),
+                    "lo_data": list(variation_data["Dn"])
+                }
+            }]
+
+        # --------------------------------------------------------------
+        # Unbinned
+        # --------------------------------------------------------------
         elif type_of_fit == "unbinned":
             
             trained_models_list = self.config_dict.get("TrainedModels", None)
@@ -233,135 +285,369 @@ class WorkspaceBuilder:
         return modifiers
         
 
-    def _region_payload(self, region: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        """Load the datasets of one region once and build both its workspace channel and its observation.
-
-        Parameters
-        ----------
-        region : dict
-            One entry of the ``Regions`` list of the configuration.
-
-        Returns
-        -------
-        (dict, dict)
-            The channel (``"name"``, ``"type"``, ``"samples"``) and the observation (``"name"``, ``"data"``, plus ``"weights"`` and ``"ratios"`` for unbinned regions).
-
-        Raises
-        ------
-        NotImplementedError
-            If more than one sample is flagged ``Data: True``.
-        """
-        channel_name = region["Name"]
-        channel_type = region["Type"]
-        type_of_fit  = channel_type
-
-        region_binning  = region.get("Binning", None)
-        region_variable = region.get("Variable", None)
-        region_filters  = region["Filter"]
-
-        # Extract variable names used in the Filter expression so the dataset loader reads the columns needed for df.query()
-        filter_variables = [tok for tok in re.split(r'[<>=!&|()\s]+', region_filters)
-                            if tok and not tok.replace('.','',1).lstrip('-').isdigit()]
-
-        if region_variable is None:
-            # For unbinned regions with no explicit Variable, use the first filter variable for the dummy single-bin yield histogram
-            region_variable = filter_variables[0]
-            region["Variable"] = region_variable
-
-        branches_to_load = [region_variable]
-        for v in filter_variables:
-            if v not in branches_to_load:
-                branches_to_load.append(v)
-
-        datasets            = nsbi_common_utils.datasets.datasets(self.config_path,
-                                                                  branches_to_load = branches_to_load.copy())
-        datasets_incl       = datasets.load_datasets_from_config(load_systematics = True)
-        dataset_region_dict = datasets.filter_region_by_type(datasets_incl, region = channel_name)
-
-        mc_samples   = [s for s in self.config_dict["Samples"] if not s.get("Data", False)]
-        data_samples = [s for s in self.config_dict["Samples"] if s.get("Data", False)]
-        if len(data_samples) > 1:
-            raise NotImplementedError(f"Region {channel_name}: more than one sample is flagged `Data: True` ({[s['Name'] for s in data_samples]}); only one observed sample is supported.")
-
-        if region_binning is None:
-            feature_arr_tmp = dataset_region_dict["Nominal"][mc_samples[0]["Name"]][region_variable]
-            region_binning = np.linspace(np.amin(feature_arr_tmp), np.amax(feature_arr_tmp), num=2) # Dummy binning for a single event yield calculation in unbinned region
-            region["Binning"] = region_binning
-
-        def histogram_of(sample_name: str) -> np.ndarray:
-            dataset_sample = dataset_region_dict["Nominal"][sample_name]
-            feature_var    = np.clip(dataset_sample[region_variable], np.amin(region_binning), np.amax(region_binning))
-            hist, _        = np.histogram(feature_var, weights = dataset_sample["weights"].to_numpy(), bins = region_binning)
-            return hist
-
-        # Channel: one entry per MC sample with its nominal histogram and its normfactor and systematic modifiers
-        samples = []
-        for sample_dict in mc_samples:
-            sample_name = sample_dict["Name"]
-            sample_data = histogram_of(sample_name)
-            modifiers   = self.normfactor_modifiers(channel_name, sample_name)
-            modifiers  += self.sys_modifiers(dataset_region_dict, region, sample_dict, sample_data, type_of_fit = type_of_fit)
-            samples.append({"name": sample_name, "data": list(sample_data), "modifiers": modifiers})
-
-        channel = {"name": channel_name, "type": channel_type, "samples": samples}
-
-        # Observation: the sample flagged `Data: True` when the config declares one (a missing or unreadable file for it raises in the dataset loader rather than being papered over). Without one, the Asimov expectation: the sum of every MC sample's nominal histogram.
-        if data_samples:
-            observed_sample_names = [data_samples[0]["Name"]]
-        else:
-            observed_sample_names = [s["Name"] for s in mc_samples]
-            logging.info(f"Region {channel_name}: no sample flagged `Data: True`, using the Asimov expectation (sum of {observed_sample_names}) as the observation")
-
-        observed_data = np.zeros(len(region_binning) - 1)
-        for sample_name in observed_sample_names:
-            observed_data = observed_data + histogram_of(sample_name)
-
-        observation = {"name": channel_name, "data": list(observed_data)}
-
-        if type_of_fit == "unbinned":
-            trained_models_list = self.config_dict.get("TrainedModels", None)
-            idx_region          = self.config.get_index_unbinned_regions(channel_name)
-
-            logging.info(f"Unbinned region {channel_name} has trained models for samples {[m['Name'] for m in trained_models_list[idx_region]['Models']]}")
-
-            ratio_dict = {
-                model["Name"]: model.get("Nominal", {}).get("Ratios")
-                for model in trained_models_list[idx_region].get("Models", [])
-            }
-            observation.update({"ratios": ratio_dict,
-                                "weights": trained_models_list[idx_region].get("Weights")})
-
-        return channel, observation
-
-    def channels(self) -> List[Dict[str, Any]]:
+    def channels(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """Build the ``"channels"`` list for the workspace.
 
-        For every region in the configuration, loads datasets from ROOT files, computes nominal histograms and collects all applicable normfactor and systematic modifiers per sample. :meth:`build` obtains channels and observations from one pass over the data; call this directly only when the observations are not needed.
+        For every region in the configuration, loads datasets from ROOT files, computes nominal histograms, attaches density-ratio file paths (for unbinned regions), and collects all applicable normfactor and systematic modifiers per sample.
 
         Returns
         -------
         list of dict
-            Each dict represents one channel with keys ``"name"``, ``"type"`` (``"binned"``/``"unbinned"``) and ``"samples"``. The sample flagged ``Data: True`` is not part of the model and is handled by :meth:`observations`.
+            Each dict represents one channel with keys ``"name"``, ``"type"`` (``"binned"``/``"unbinned"``), ``"samples"``, and optionally ``"weights"`` (path to Asimov weight file for unbinned channels).
         """
-        return [self._region_payload(region)[0] for region in self.config_dict["Regions"]]
+        channels = []
 
-    def observations(self) -> List[Dict[str, Any]]:
-        """Build the ``"observations"`` list for the workspace.
 
-        For every region in the configuration, histograms the observed sample (the one flagged ``Data: True``) with the region's ``Variable`` and ``Binning``. When no sample is flagged, the Asimov expectation, i.e. the sum of all MC samples' nominal histograms, is used instead. For unbinned regions the entry also carries the paths to the per-event weights and nominal density ratios listed under ``TrainedModels``. :meth:`build` obtains channels and observations from one pass over the data; call this directly only when the channels are not needed.
+        for region in self.config_dict["Regions"]:
+            channel = {}
+            channel_name = region["Name"]
+            channel_type = region["Type"]
+
+            channel.update({
+                "name": channel_name,
+                "type": "binned" if channel_type != "unbinned" else "unbinned",
+            })
+
+            type_of_fit  = channel_type
+                
+            region_filters      = region["Filter"]
+
+            # Extract variable names used in the Filter expression
+            # so the dataset loader reads the columns needed for df.query()
+            filter_variables = [tok for tok in re.split(r'[<>=!&|()\s]+', region_filters)
+                                if tok and not tok.replace('.','',1).lstrip('-').isdigit()]
+            # --------------------------------------------------------------
+            # Multibinned region
+            # --------------------------------------------------------------
+            if channel_type == "multibinned":
+
+                region_variables = region["Variables"]
+                region_binning = region["Binning"]
+
+                branches_to_load = region_variables.copy()
+
+            # --------------------------------------------------------------
+            # Existing behaviour
+            # --------------------------------------------------------------
+            else:
+
+                region_binning = region.get("Binning", None)
+                region_variable = region.get("Variable", None)
+
+                if region_variable is None:
+                    # For unbinned regions with no explicit Variable, use the first
+                    # filter variable for the dummy single-bin yield histogram
+                    region_variable = filter_variables[0]
+                    region["Variable"] = region_variable
+
+                branches_to_load = [region_variable]
+
+            # Add variables used in the filter
+            for v in filter_variables:
+                if v not in branches_to_load:
+                    branches_to_load.append(v)
+                
+            samples = []
+            branches_to_load_sample  = branches_to_load.copy()
+
+            datasets            = nsbi_common_utils.datasets.datasets(self.config_path,
+                                                                branches_to_load =  branches_to_load_sample)
+            datasets_incl       = datasets.load_datasets_from_config(load_systematics = True)
+            dataset_region_dict = datasets.filter_region_by_type(datasets_incl, 
+                                                                     region = channel_name)
+            for sample_dict in self.config_dict["Samples"]:
+
+                current_sample = {}
+                
+                sample_name     = sample_dict["Name"]
+                is_data         = sample_dict.get("Data", False)
+                if is_data:
+                    continue
+
+                current_sample.update({"name": sample_name})
+
+                dataset_nominal_sample = dataset_region_dict["Nominal"][sample_name].copy()
+
+
+                # ----------------------------------------------------------
+                # Multibinned sample
+                # ----------------------------------------------------------
+                if channel_type == "multibinned":
+
+                    feature_arr = np.column_stack([
+                        dataset_nominal_sample[variable]
+                        for variable in region_variables
+                    ])
+
+                    bins = [
+                        region_binning[variable]
+                        for variable in region_variables
+                    ]
+
+                    weights = dataset_region_dict["Nominal"][
+                        sample_name
+                    ]["weights"].to_numpy()
+
+                    sample_data, _ = np.histogramdd(
+                        feature_arr,
+                        bins=bins,
+                        weights=weights
+                    )
+
+                    # Flatten multidimensional histogram
+                    sample_data = sample_data.flatten()
+
+                # ----------------------------------------------------------
+                # Existing 1D behaviour
+                # ----------------------------------------------------------
+                else:
+
+                    if region_binning is None:
+
+                        feature_arr_tmp = dataset_nominal_sample[
+                            region_variable
+                        ]
+
+                        region_binning = np.linspace(
+                            np.amin(feature_arr_tmp),
+                            np.amax(feature_arr_tmp),
+                            num=2
+                        )
+
+                        # Dummy binning for a single event yield calculation
+                        # in unbinned region
+                        region["Binning"] = region_binning
+
+                    feature_var = np.clip(
+                        dataset_nominal_sample[region_variable],
+                        np.amin(region_binning),
+                        np.amax(region_binning)
+                    )
+
+                    weights = dataset_region_dict["Nominal"][
+                        sample_name
+                    ]["weights"].to_numpy()
+
+                    sample_data, _ = np.histogram(
+                        feature_var,
+                        weights=weights,
+                        bins=region_binning
+                    )
+
+                current_sample.update({"data": list(sample_data)})
+                
+
+                modifiers = []
+
+                # modifiers can have region and sample dependence, which is checked
+                # check if normfactors affect sample in region, add modifiers as needed
+                nf_modifier_list = self.normfactor_modifiers(channel_name, sample_name)
+
+                modifiers += nf_modifier_list
+
+                # check if systematics affect sample in region, add modifiers as needed
+                sys_modifier_list = self.sys_modifiers(dataset_region_dict, region, sample_dict, sample_data, type_of_fit = type_of_fit)
+                modifiers += sys_modifier_list
+
+                current_sample.update({"modifiers": modifiers})  
+
+                samples.append(current_sample)
+                    
+                
+            channel.update({"samples": samples})
+            channels.append(channel)
+
+        return channels
+
+
+    def observations(self, datasets_incl=None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Build the ``"channels"`` list for the workspace.
+
+        For every region in the configuration, loads datasets from ROOT files, computes nominal histograms, attaches density-ratio file paths (for unbinned regions), and collects all applicable normfactor and systematic modifiers per sample.
 
         Returns
         -------
         list of dict
-            One dict per region, in the same order as :meth:`channels`, with keys ``"name"`` and ``"data"`` (observed bin contents; a single total yield for unbinned regions). Unbinned entries additionally have ``"weights"`` (path to the event-weight file) and ``"ratios"`` (dict of sample name to nominal ratio file).
-
-        Raises
-        ------
-        NotImplementedError
-            If more than one sample is flagged ``Data: True``.
+            Each dict represents one channel with keys ``"name"``, ``"type"`` (``"binned"``/``"unbinned"``), ``"samples"``, and optionally ``"weights"`` (path to Asimov weight file for unbinned channels).
         """
-        return [self._region_payload(region)[1] for region in self.config_dict["Regions"]]
 
+        observations = []
+
+        for region in self.config_dict["Regions"]:
+            channel_name = region["Name"]
+            channel_type = region["Type"]
+
+
+            type_of_fit = channel_type
+
+            region_filters = region["Filter"]
+
+            # Extract variable names used in the Filter expression
+            # so the dataset loader reads the columns needed by df.query()
+            filter_variables = [
+                tok for tok in re.split(r'[<>=!&|()\s]+', region_filters)
+                if tok and not tok.replace('.', '', 1).lstrip('-').isdigit()
+            ]
+
+            # --------------------------------------------------------------
+            # Multibinned region
+            # --------------------------------------------------------------
+            if channel_type == "multibinned":
+
+                region_variables = region["Variables"]
+                region_binning = region["Binning"]
+
+                branches_to_load = region_variables.copy()
+
+            # --------------------------------------------------------------
+            # Existing behaviour
+            # --------------------------------------------------------------
+            else:
+
+                region_binning = region.get("Binning", None)
+                region_variable = region.get("Variable", None)
+
+                if region_variable is None:
+                    # For unbinned regions with no explicit Variable, use the first
+                    # filter variable for the dummy single-bin yield histogram
+                    region_variable = filter_variables[0]
+                    region["Variable"] = region_variable
+
+                branches_to_load = [region_variable]
+
+            # Variables used in the Filter must also be loaded
+            for v in filter_variables:
+                if v not in branches_to_load:
+                    branches_to_load.append(v)
+
+            branches_to_load_sample = branches_to_load.copy()
+
+            datasets = nsbi_common_utils.datasets.datasets(
+                self.config_path,
+                branches_to_load=branches_to_load_sample
+            )
+
+
+            if datasets_incl is None :
+                datasets_incl = datasets.load_datasets_from_config()
+
+            dataset_region_dict = datasets.filter_region_by_type(
+                datasets_incl,
+                region=channel_name
+            )
+
+            for sample_dict in self.config_dict["Samples"]:
+                is_data = sample_dict.get("Data", False)
+
+                if is_data:
+                    break
+
+            sample_name = sample_dict["Name"]
+
+            dataset_nominal_sample = dataset_region_dict["Nominal"][
+                sample_name
+            ].copy()
+
+            # --------------------------------------------------------------
+            # Multibinned observation
+            # --------------------------------------------------------------
+            if channel_type == "multibinned":
+
+                # Variables are ordered according to the Variables list
+                feature_arr = np.column_stack([
+                    dataset_nominal_sample[variable]
+                    for variable in region_variables
+                ])
+
+                bins = [
+                    region_binning[variable]
+                    for variable in region_variables
+                ]
+
+                weights = dataset_region_dict["Nominal"][
+                    sample_name
+                ]["weights"].to_numpy()
+
+                sample_data, _ = np.histogramdd(
+                    feature_arr,
+                    bins=bins,
+                    weights=weights
+                )
+
+                # Flatten to the same format as the existing 1D histogram
+                sample_data = sample_data.flatten()
+
+            # --------------------------------------------------------------
+            # Existing 1D behaviour
+            # --------------------------------------------------------------
+            else:
+
+                if region_binning is None:
+                    feature_arr_tmp = dataset_nominal_sample[region_variable]
+
+                    region_binning = np.linspace(
+                        np.amin(feature_arr_tmp),
+                        np.amax(feature_arr_tmp),
+                        num=2
+                    )
+
+                    # Dummy binning for a single event yield calculation
+                    # in unbinned region
+                    region["Binning"] = region_binning
+
+                feature_var = np.clip(
+                    dataset_nominal_sample[region_variable],
+                    np.amin(region_binning),
+                    np.amax(region_binning)
+                )
+
+                weights = dataset_region_dict["Nominal"][
+                    sample_name
+                ]["weights"].to_numpy()
+
+                sample_data, _ = np.histogram(
+                    feature_var,
+                    weights=weights,
+                    bins=region_binning
+                )
+
+            observation = {
+                "name": channel_name,
+                "data": list(sample_data),
+            }
+
+            if type_of_fit == "unbinned":
+
+                trained_models_list = self.config_dict.get(
+                    "TrainedModels",
+                    None
+                )
+
+                idx_region = self.config.get_index_unbinned_regions(
+                    region["Name"]
+                )
+
+                logging.info(
+                    f"Unbinned region {region['Name']} has trained models "
+                    f"for samples "
+                    f"{[m['Name'] for m in trained_models_list[idx_region]['Models']]}"
+                )
+
+                weights_path = trained_models_list[idx_region].get("Weights")
+
+                ratio_dict = {
+                    model["Name"]: model.get("Nominal", {}).get("Ratios")
+                    for model in trained_models_list[idx_region].get("Models", [])
+                }
+
+                observation.update({
+                    "ratios": ratio_dict,
+                    "weights": weights_path
+                })
+
+            observations.append(observation)
+
+        return observations
     def measurements(self) -> List[Dict[str, Any]]:
         """Build the ``"measurements"`` list for the workspace.
 
@@ -419,12 +705,12 @@ class WorkspaceBuilder:
     def build(self) -> Dict[str, Any]:
         """Construct the full workspace dictionary.
 
-        Builds the channel and the observation of every region in a single pass over its datasets, adds :meth:`measurements` and a version tag, and returns the top-level workspace dict.
+        Calls :meth:`channels` and :meth:`measurements` and combines them with a version tag into the top-level workspace dict.
 
         Returns
         -------
         dict
-            Workspace with keys ``"channels"``, ``"observations"``, ``"measurements"``, and ``"version"``.  Ready to be passed to :class:`~nsbi_common_utils.models.sbi_parametric_model` or serialised via :meth:`dump_workspace`.
+            Workspace with keys ``"channels"``, ``"measurements"``, and ``"version"``.  Ready to be passed to :class:`~nsbi_common_utils.models.sbi_parametric_model` or serialised via :meth:`dump_workspace`.
         """
         ws: Dict[str, Any] = {}  # the workspace
 
@@ -432,12 +718,9 @@ class WorkspaceBuilder:
         measurements = self.measurements()
         ws.update({"measurements": measurements})
 
-        # channels and observations, from one pass over the datasets of each region
-        channels, observations = [], []
-        for region in self.config_dict["Regions"]:
-            channel, observation = self._region_payload(region)
-            channels.append(channel)
-            observations.append(observation)
+        # channels and observations
+        channels = self.channels()
+        observations = self.observations()
 
         ws.update({"channels": channels})
         ws.update({"observations": observations})
