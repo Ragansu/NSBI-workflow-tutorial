@@ -15,6 +15,7 @@ test = "pytest --cov=src/nsbi_common_utils --cov-report=term-missing --cov-repor
 pylint = "pylint src"
 
 [dependencies]
+black = ">=26"
 pytest = ">=8,<10"
 pytest-cov = ">=7"
 pylint = ">=3,<5"

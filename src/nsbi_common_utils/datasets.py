@@ -7,10 +7,11 @@ import awkward as ak
 import pandas as pd
 import nsbi_common_utils
 
+
 class datasets:
     """
     Utility class for loading and saving HiggsML datasets from/to ROOT files.
-    
+
     Handles:
     - Loading nominal samples and systematic variations from ROOT files
     - Applying feature engineering and adding new branches
@@ -26,10 +27,12 @@ class datasets:
             branches_to_load: List of branch/column names to read from ROOT files.
         """
         self.config_path = config_path
-        self.config_helper              = nsbi_common_utils.configuration.ConfigManager(file_path_string = config_path)
+        self.config_helper = nsbi_common_utils.configuration.ConfigManager(
+            file_path_string=config_path
+        )
 
-        self.branches_to_load           = branches_to_load
-        self.branches_all               = branches_to_load.copy()
+        self.branches_to_load = branches_to_load
+        self.branches_all = branches_to_load.copy()
 
     def add_appended_branches(self, new_branches: List[str]) -> None:
         """
@@ -43,7 +46,7 @@ class datasets:
                 self.branches_all.append(branch)
 
     def _extract_data_from_sampledict(self, sample_dict: Dict) -> pd.DataFrame:
-        
+
         # Extract metadata for the "sample" making up the model
         sample_name = sample_dict.get("Name") or sample_dict.get("SampleName")
         file_path = sample_dict.get("Path") or sample_dict.get("SamplePath")
@@ -56,14 +59,14 @@ class datasets:
             branches.append(weight_branch)
 
         df = self._load_dataframe_from_root(file_path, tree_name, branches)
-        
+
         df["sample_name"] = str(sample_name)
         if weight_branch:
             df = df.rename(columns={weight_branch: "weights"})
         else:
-            df["weights"] = 1.0   
-        
-        return df  
+            df["weights"] = 1.0
+
+        return df
 
     def load_datasets_from_config(self, load_systematics: bool = False) -> Dict:
         """
@@ -86,7 +89,7 @@ class datasets:
             # Extract metadata for the "sample" making up the model
             sample_name = sample_dict["Name"]
 
-            df = self._extract_data_from_sampledict(sample_dict) 
+            df = self._extract_data_from_sampledict(sample_dict)
             dict_datasets["Nominal"][sample_name] = df
 
         # 2. Load systematic variations for constrained systematics (if load_systematics=True)
@@ -114,10 +117,7 @@ class datasets:
         return dict_datasets
 
     def _load_dataframe_from_root(
-        self, 
-        file_path: str, 
-        tree_name: str, 
-        branches: List[str]
+        self, file_path: str, tree_name: str, branches: List[str]
     ) -> pd.DataFrame:
         """
         Load a TTree from a ROOT file into a pandas DataFrame.
@@ -144,15 +144,19 @@ class datasets:
                     if isinstance(arrays, pd.DataFrame):
                         return arrays
                 except (ValueError, TypeError):
-                    pass  
-                
+                    pass
+
                 arrays_dict = tree.arrays(branches, library="np")
                 return pd.DataFrame(arrays_dict)
-                
+
         except uproot.exceptions.KeyInFileError as e:
             # Provide helpful error message with available trees
             with uproot.open(file_path) as f:
-                available = [k.split(";")[0] for k in f.keys() if "TTree" in str(f.classname_of(k))]
+                available = [
+                    k.split(";")[0]
+                    for k in f.keys()
+                    if "TTree" in str(f.classname_of(k))
+                ]
             raise KeyError(
                 f"Tree '{tree_name}' not found in {file_path}. "
                 f"Available trees: {available}"
@@ -166,9 +170,7 @@ class datasets:
             ) from e
 
     def save_dataset_to_ntuple(
-        self, 
-        dict_datasets: Dict, 
-        save_systematics: bool = False
+        self, dict_datasets: Dict, save_systematics: bool = False
     ) -> None:
         """
         Write DataFrames back to ROOT files, preserving other existing trees.
@@ -185,8 +187,7 @@ class datasets:
 
         # 1. Save nominal samples
         self._save_region_datasets(
-            dict_datasets["Nominal"], 
-            self.config_helper.config["Samples"]
+            dict_datasets["Nominal"], self.config_helper.config["Samples"]
         )
 
         # 2. Save systematic variations (if requested)
@@ -204,14 +205,11 @@ class datasets:
 
                         sample_config = syst_dict.get(direction, [])
                         self._save_region_datasets(
-                            dict_datasets[region_key], 
-                            sample_config
+                            dict_datasets[region_key], sample_config
                         )
 
     def _save_region_datasets(
-        self, 
-        region_data: Dict[str, pd.DataFrame], 
-        sample_config_list: List[dict]
+        self, region_data: Dict[str, pd.DataFrame], sample_config_list: List[dict]
     ) -> None:
         """
         Save all samples in a region (nominal or a systematic variation).
@@ -257,7 +255,10 @@ class datasets:
             columns = {}
             for name in piece.columns:
                 series = piece[name]
-                if series.dtype == object or str(series.dtype) in ("string", "category"):
+                if series.dtype == object or str(series.dtype) in (
+                    "string",
+                    "category",
+                ):
                     columns[name] = ak.Array(series.astype(str).tolist())
                 else:
                     columns[name] = series.to_numpy()
@@ -267,7 +268,9 @@ class datasets:
         for name in ak.fields(piece):
             arr = piece[name]
             # to_packed: a sliced string array is a view whose offsets do not start at zero, which uproot writes as a corrupt basket
-            columns[name] = ak.to_packed(arr) if "string" in str(ak.type(arr)) else ak.to_numpy(arr)
+            columns[name] = (
+                ak.to_packed(arr) if "string" in str(ak.type(arr)) else ak.to_numpy(arr)
+            )
         return columns
 
     @staticmethod
@@ -278,9 +281,7 @@ class datasets:
         return np.asarray(arr).dtype
 
     def _write_file_with_trees(
-        self,
-        file_path: str,
-        new_trees_dict: Dict[str, pd.DataFrame]
+        self, file_path: str, new_trees_dict: Dict[str, pd.DataFrame]
     ) -> None:
         """
         Write/update a ROOT file with multiple trees in one atomic operation.
@@ -300,11 +301,13 @@ class datasets:
             try:
                 with uproot.open(file_path) as fin:
                     for key, classname in fin.classnames().items():
-                        tree_name = key.split(";")[0]  
+                        tree_name = key.split(";")[0]
                         if tree_name in new_trees_dict:
                             continue  # will be replaced by new version
                         if classname == "TTree":
-                            trees_to_write[tree_name] = fin[tree_name].arrays(library="ak")
+                            trees_to_write[tree_name] = fin[tree_name].arrays(
+                                library="ak"
+                            )
             except Exception as e:
                 print(f"Warning: Could not read existing trees from {file_path}: {e}")
 
@@ -316,19 +319,28 @@ class datasets:
             for tree_name, data in trees_to_write.items():
                 n_rows = len(data)
                 first = self._tree_columns(data, 0, min(write_chunk_rows, n_rows))
-                fout.mktree(tree_name, {name: self._branch_type(arr) for name, arr in first.items()})
+                fout.mktree(
+                    tree_name,
+                    {name: self._branch_type(arr) for name, arr in first.items()},
+                )
                 if n_rows == 0:
                     continue
                 fout[tree_name].extend(first)
                 for start in range(write_chunk_rows, n_rows, write_chunk_rows):
-                    fout[tree_name].extend(self._tree_columns(data, start, min(start + write_chunk_rows, n_rows)))
+                    fout[tree_name].extend(
+                        self._tree_columns(
+                            data, start, min(start + write_chunk_rows, n_rows)
+                        )
+                    )
 
         os.replace(tmp_path, file_path)
-        print(f"Saved {len(new_trees_dict)} tree(s) to {file_path}: {list(new_trees_dict.keys())}")
+        print(
+            f"Saved {len(new_trees_dict)} tree(s) to {file_path}: {list(new_trees_dict.keys())}"
+        )
 
-    def filter_region_by_type(self,
-                             dataset: Dict[str, Dict[str, pd.DataFrame]],
-                             region: str) -> Dict[str, Dict[str, pd.DataFrame]]:
+    def filter_region_by_type(
+        self, dataset: Dict[str, Dict[str, pd.DataFrame]], region: str
+    ) -> Dict[str, Dict[str, pd.DataFrame]]:
         """
         Apply region filters
 
@@ -339,13 +351,13 @@ class datasets:
             Same structure with rows filtered per region expression.
         """
         for type_name, type_dict in dataset.items():
-            dataset[type_name] = self.filter_region_dataset(type_dict, region = region)
+            dataset[type_name] = self.filter_region_dataset(type_dict, region=region)
 
         return dataset
 
-    def filter_region_dataset(self,
-                              dataset: Dict[str, pd.DataFrame],
-                              region: str) -> Dict[str, pd.DataFrame]:
+    def filter_region_dataset(
+        self, dataset: Dict[str, pd.DataFrame], region: str
+    ) -> Dict[str, pd.DataFrame]:
         """
         Apply config-defined query string to each sample's DataFrame.
 
@@ -355,19 +367,20 @@ class datasets:
         Returns:
             New dict with filtered DataFrames (copy).
         """
-        region_filters = self.config_helper.get_channel_filters(channel_name = region)
+        region_filters = self.config_helper.get_channel_filters(channel_name=region)
         for sample_name, sample_dataframe in dataset.items():
             dataset[sample_name] = sample_dataframe.query(region_filters).copy()
         return dataset
 
-
-    def merge_dataframe_dict_for_training(self, 
-                                        dataset_dict, 
-                                        label_sample_dict: Union[dict[str, int], None] = None,
-                                        samples_to_merge = [],
-                                        isreferencehypothesis = False):
+    def merge_dataframe_dict_for_training(
+        self,
+        dataset_dict,
+        label_sample_dict: Union[dict[str, int], None] = None,
+        samples_to_merge=[],
+        isreferencehypothesis=False,
+    ):
         """
-        Concatenate selected samples; optionally add normalized weights + labels. 
+        Concatenate selected samples; optionally add normalized weights + labels.
         The returned sample is ready for training.
         Args:
             dataset_dict: dict[sample_name] -> DataFrame.
@@ -383,24 +396,26 @@ class datasets:
 
         list_dataframes = []
         for sample_name, dataset in dataset_dict.items():
-            if sample_name not in samples_to_merge: continue
+            if sample_name not in samples_to_merge:
+                continue
             if isreferencehypothesis:
                 weight_arr = dataset["weights"].to_numpy()
-                dataset["weights"] = weight_arr/np.sum(weight_arr)
+                dataset["weights"] = weight_arr / np.sum(weight_arr)
             list_dataframes.append(dataset)
 
         dataset = pd.concat(list_dataframes)
 
         if label_sample_dict is not None:
 
-            dataset = self._add_normalised_weights_and_train_label_class(dataset, 
-                                                                        label_sample_dict)
+            dataset = self._add_normalised_weights_and_train_label_class(
+                dataset, label_sample_dict
+            )
 
         return dataset
 
-    def _add_normalised_weights_and_train_label_class(self,
-                                                    dataset, 
-                                                    label_sample_dict: dict[str, int]):
+    def _add_normalised_weights_and_train_label_class(
+        self, dataset, label_sample_dict: dict[str, int]
+    ):
         """
         Add per-class normalized weights and integer training labels.
 
@@ -414,27 +429,29 @@ class datasets:
         Returns:
             pd.DataFrame with 'train_labels' and 'weights_normed' columns.
         """
-        dataset['weights_normed']       = dataset['weights'].to_numpy()
-        dataset['train_labels']         = -999
+        dataset["weights_normed"] = dataset["weights"].to_numpy()
+        dataset["train_labels"] = -999
 
         for sample_name, label in label_sample_dict.items():
 
-            mask_sample_name                                     = np.isin(dataset["sample_name"], [sample_name])
+            mask_sample_name = np.isin(dataset["sample_name"], [sample_name])
 
-            dataset.loc[mask_sample_name, "train_labels"]        = label
+            dataset.loc[mask_sample_name, "train_labels"] = label
 
         train_labels_unique = np.unique(dataset.train_labels)
 
         for train_label in train_labels_unique:
 
-            mask_train_label                                     = np.isin(dataset["train_labels"], [train_label])
+            mask_train_label = np.isin(dataset["train_labels"], [train_label])
 
-            total_train_weight                                   = dataset.loc[mask_train_label, "weights"].sum()
+            total_train_weight = dataset.loc[mask_train_label, "weights"].sum()
 
-            dataset.loc[mask_train_label, "weights_normed"]      = dataset.loc[mask_train_label, "weights_normed"] / total_train_weight
+            dataset.loc[mask_train_label, "weights_normed"] = (
+                dataset.loc[mask_train_label, "weights_normed"] / total_train_weight
+            )
 
         return dataset
-    
+
     @staticmethod
     def split_by_fold(dataset_dict, fold_index, num_folds, mode="train"):
         """Split each sample DataFrame by the pre-assigned ``fold_index`` column.
@@ -469,13 +486,15 @@ class datasets:
                 out[sample_name] = df[df["fold_index"] == fold_index].copy()
         return out
 
-    def prepare_basis_training_dataset(self,
-                                       dataset_numerator,
-                                       processes_numerator,
-                                       dataset_denominator,
-                                       processes_denominator,
-                                       denominatorisreferencehypothesis = False,
-                                       reference_priors = None):
+    def prepare_basis_training_dataset(
+        self,
+        dataset_numerator,
+        processes_numerator,
+        dataset_denominator,
+        processes_denominator,
+        denominatorisreferencehypothesis=False,
+        reference_priors=None,
+    ):
         """
         Build the binary-classification training set for density-ratio estimation. Numerator class (label 1) is the merger of ``processes_numerator`` from ``dataset_numerator``. Denominator class (label 0) is a reference mixture; how that mixture is constructed depends on ``reference_priors``:
 
@@ -494,15 +513,21 @@ class datasets:
         if reference_priors is None:
             ref_train_label_sample_dict = {**{ref: 0 for ref in processes_denominator}}
 
-            dataset_ref     = self.merge_dataframe_dict_for_training(dataset_denominator,
-                                                                      ref_train_label_sample_dict,
-                                                                      samples_to_merge = processes_denominator,
-                                                                      isreferencehypothesis = denominatorisreferencehypothesis)
+            dataset_ref = self.merge_dataframe_dict_for_training(
+                dataset_denominator,
+                ref_train_label_sample_dict,
+                samples_to_merge=processes_denominator,
+                isreferencehypothesis=denominatorisreferencehypothesis,
+            )
         else:
-            resolved = self._resolve_reference_priors(reference_priors, dataset_denominator)
+            resolved = self._resolve_reference_priors(
+                reference_priors, dataset_denominator
+            )
             total = sum(resolved.values())
             if total <= 0:
-                raise ValueError("Resolved reference priors sum to a non-positive total; check the values.")
+                raise ValueError(
+                    "Resolved reference priors sum to a non-positive total; check the values."
+                )
 
             ref_frames = []
             for sample_name, prior_weight in resolved.items():
@@ -510,18 +535,24 @@ class datasets:
                 w = df["weights"].to_numpy().astype(float)
                 w_sum = w.sum()
                 if w_sum <= 0:
-                    raise ValueError(f"Sample '{sample_name}' has non-positive total physical weight; cannot use in reference.")
+                    raise ValueError(
+                        f"Sample '{sample_name}' has non-positive total physical weight; cannot use in reference."
+                    )
                 df["weights_normed"] = w / w_sum * (prior_weight / total)
                 df["train_labels"] = 0
                 ref_frames.append(df)
             dataset_ref = pd.concat(ref_frames, ignore_index=True)
 
-        numerator_train_label_sample_dict = {**{numerator: 1 for numerator in processes_numerator}}
+        numerator_train_label_sample_dict = {
+            **{numerator: 1 for numerator in processes_numerator}
+        }
 
-        dataset_num = self.merge_dataframe_dict_for_training(dataset_numerator,
-                                                            numerator_train_label_sample_dict,
-                                                            samples_to_merge = processes_numerator,
-                                                            isreferencehypothesis = False)
+        dataset_num = self.merge_dataframe_dict_for_training(
+            dataset_numerator,
+            numerator_train_label_sample_dict,
+            samples_to_merge=processes_numerator,
+            isreferencehypothesis=False,
+        )
 
         dataset_mix_model = pd.concat([dataset_num, dataset_ref])
 
@@ -535,36 +566,54 @@ class datasets:
 
         for sample_name, spec in reference_priors.items():
             if sample_name not in dataset_denominator:
-                raise KeyError(f"reference_priors lists '{sample_name}' but it is not present in dataset_denominator.")
+                raise KeyError(
+                    f"reference_priors lists '{sample_name}' but it is not present in dataset_denominator."
+                )
             if spec is None:
-                yield_v = float(dataset_denominator[sample_name]["weights"].to_numpy().sum())
+                yield_v = float(
+                    dataset_denominator[sample_name]["weights"].to_numpy().sum()
+                )
                 if yield_v <= 0:
-                    raise ValueError(f"Sample '{sample_name}': physical yield (sum of weights) is non-positive; cannot use as a 'None' (auto-yield) prior.")
+                    raise ValueError(
+                        f"Sample '{sample_name}': physical yield (sum of weights) is non-positive; cannot use as a 'None' (auto-yield) prior."
+                    )
                 fixed_values[sample_name] = yield_v
             elif isinstance(spec, bool):
-                raise ValueError(f"reference_priors['{sample_name}'] = {spec}; booleans are not a valid spec.")
+                raise ValueError(
+                    f"reference_priors['{sample_name}'] = {spec}; booleans are not a valid spec."
+                )
             elif isinstance(spec, (int, float)):
                 if spec <= 0:
-                    raise ValueError(f"reference_priors['{sample_name}'] = {spec}; must be a positive number.")
+                    raise ValueError(
+                        f"reference_priors['{sample_name}'] = {spec}; must be a positive number."
+                    )
                 fixed_values[sample_name] = float(spec)
             elif isinstance(spec, dict) and "cap" in spec:
                 M = float(spec["cap"])
                 if M <= 1:
-                    raise ValueError(f"reference_priors['{sample_name}'].cap = {M}; must be > 1 to be a meaningful ratio bound.")
+                    raise ValueError(
+                        f"reference_priors['{sample_name}'].cap = {M}; must be > 1 to be a meaningful ratio bound."
+                    )
                 caps[sample_name] = M
             else:
-                raise ValueError(f"reference_priors['{sample_name}']: unrecognized spec {spec!r}. Expected None, a positive number, or a dict with key 'cap'.")
+                raise ValueError(
+                    f"reference_priors['{sample_name}']: unrecognized spec {spec!r}. Expected None, a positive number, or a dict with key 'cap'."
+                )
 
         if not caps:
             return fixed_values
 
         cap_fraction_sum = sum(1.0 / M for M in caps.values())
         if cap_fraction_sum >= 1.0:
-            raise ValueError(f"Sum of 1/M over cap entries = {cap_fraction_sum:.4f}; must be < 1 (else the non-cap entries get squeezed to zero or negative weight).")
+            raise ValueError(
+                f"Sum of 1/M over cap entries = {cap_fraction_sum:.4f}; must be < 1 (else the non-cap entries get squeezed to zero or negative weight)."
+            )
 
         fixed_total = sum(fixed_values.values())
         if fixed_total <= 0:
-            raise ValueError("At least one non-cap (None or numeric) entry with positive weight is required to anchor the cap-mode entries.")
+            raise ValueError(
+                "At least one non-cap (None or numeric) entry with positive weight is required to anchor the cap-mode entries."
+            )
 
         T_total = fixed_total / (1.0 - cap_fraction_sum)
         for sample_name, M in caps.items():
@@ -573,10 +622,9 @@ class datasets:
         return fixed_values
 
 
-
-def save_dataframe_as_root(dataset        : pd.DataFrame,
-                           path_to_save   : str,
-                           tree_name      : str) -> None:
+def save_dataframe_as_root(
+    dataset: pd.DataFrame, path_to_save: str, tree_name: str
+) -> None:
     """
     Utility: create/overwrite a ROOT file with a single TTree from a DataFrame.
 
@@ -587,12 +635,14 @@ def save_dataframe_as_root(dataset        : pd.DataFrame,
     """
 
     with uproot.recreate(f"{path_to_save}") as ntuple:
-        ntuple[tree_name] = ak.Array({col: dataset[col].values for col in dataset.columns})
+        ntuple[tree_name] = ak.Array(
+            {col: dataset[col].values for col in dataset.columns}
+        )
 
 
-def load_dataframe_from_root(path_to_load: str,
-                             tree_name: str,
-                             branches_to_load: list = None) -> pd.DataFrame:
+def load_dataframe_from_root(
+    path_to_load: str, tree_name: str, branches_to_load: list = None
+) -> pd.DataFrame:
     """
     Utility: read selected branches from a ROOT TTree into a DataFrame.
 

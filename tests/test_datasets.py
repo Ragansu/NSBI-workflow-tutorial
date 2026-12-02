@@ -196,10 +196,10 @@ class TestStandaloneUtilities:
             target_path, tree_name, branches_to_load=["m_vis", "pt_1"]
         )
 
-        print("*"*50)
+        print("*" * 50)
         print(loaded_df)
         print(type(loaded_df))
-        print("*"*50)
+        print("*" * 50)
 
         # assert isinstance(loaded_df, pd.DataFrame)        to be implemented in the future, currently returns an awkward array
         # assert list(loaded_df.columns) == ["m_vis", "pt_1"]  to be implemented in the future, currently returns an awkward array

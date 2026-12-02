@@ -1,6 +1,7 @@
 import awkward as ak
 import numpy as np
 
+
 # functions creating systematic variations
 def jet_pt_resolution(pt):
     # normal distribution with 5% variations, shape matches jets

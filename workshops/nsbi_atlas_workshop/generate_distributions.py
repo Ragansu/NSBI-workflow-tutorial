@@ -89,7 +89,9 @@ for node, params in zip(nodes, signal_params):
         }
     )
     df["label"] = 1
-    df["weight"] = 0.01 * (1 + node) / 10 * (100_000 / n_sig)  # preserves Σw at the original n_sig=100k baseline
+    df["weight"] = (
+        0.01 * (1 + node) / 10 * (100_000 / n_sig)
+    )  # preserves Σw at the original n_sig=100k baseline
     df["fold"] = [np.random.choice([0, 1]) for _ in range(df.shape[0])]
     basis_signals.append((name, node, df))
     df.to_parquet(f"dataframes/{name}.parquet", index=False)

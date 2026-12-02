@@ -1,5 +1,6 @@
 import numpy as np
 import torch
+
 torch.set_float32_matmul_precision("medium")
 import torch.nn as nn
 import pytorch_lightning as pl
@@ -8,6 +9,7 @@ from torch.utils.data import Dataset
 from torch.utils.data import DataLoader
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor
+
 
 class WeightedTensorDataset(Dataset):
 

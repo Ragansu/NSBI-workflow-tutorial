@@ -2,23 +2,28 @@ from __future__ import annotations
 
 import numpy as np
 import os
+
 os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = "false"
 os.environ["XLA_PYTHON_CLIENT_ALLOCATOR"] = "platform"
 import jax
 import jax.numpy as jnp
+
 jax.config.update("jax_enable_x64", True)
 
 from sklearn.model_selection import train_test_split
 import matplotlib.pyplot as plt
 from iminuit import Minuit
 
-def plot_NLL_scans(parameter_label: str,
-                   list_scan_points: list[list[float]],
-                   list_nll_values: list[list[float]],
-                   list_labels: list[str],
-                   list_linestyles: list[str],
-                   list_colors: list[str],
-                   ax: plt.Axes | None = None):
+
+def plot_NLL_scans(
+    parameter_label: str,
+    list_scan_points: list[list[float]],
+    list_nll_values: list[list[float]],
+    list_labels: list[str],
+    list_linestyles: list[str],
+    list_colors: list[str],
+    ax: plt.Axes | None = None,
+):
     """
     Plot one or more NLL profile scan curves on a single axes.
 
@@ -107,30 +112,59 @@ def plot_NLL_scans(parameter_label: str,
             list_nll_values[count],
             linestyle=list_linestyles[count],
             label=list_labels[count],
-            color=list_colors[count])
+            color=list_colors[count],
+        )
         ax.legend()
-        
+
     ax.set_ylim(bottom=0.0)
     ax.set_xlabel(parameter_label or parameter_name)
     ax.set_ylabel(r"$t_\mu$")
-    ax.axhline(y=1.0, color='gray', linestyle='dotted', alpha=0.5)
-    ax.text(1.0, 1.02, r"$1\sigma$          ", transform=ax.get_yaxis_transform(), ha='right', va='bottom', color='gray', fontsize=9)
+    ax.axhline(y=1.0, color="gray", linestyle="dotted", alpha=0.5)
+    ax.text(
+        1.0,
+        1.02,
+        r"$1\sigma$          ",
+        transform=ax.get_yaxis_transform(),
+        ha="right",
+        va="bottom",
+        color="gray",
+        fontsize=9,
+    )
 
-    ax.axhline(y=4.0, color='gray', linestyle='dotted', alpha=0.5)
-    ax.text(1.0, 4.02, r"$2\sigma$          ", transform=ax.get_yaxis_transform(), ha='right', va='bottom', color='gray', fontsize=9)
+    ax.axhline(y=4.0, color="gray", linestyle="dotted", alpha=0.5)
+    ax.text(
+        1.0,
+        4.02,
+        r"$2\sigma$          ",
+        transform=ax.get_yaxis_transform(),
+        ha="right",
+        va="bottom",
+        color="gray",
+        fontsize=9,
+    )
 
-    ax.axhline(y=9.0, color='gray', linestyle='dotted', alpha=0.5)
-    ax.text(1.0, 9.02, r"$3\sigma$          ", transform=ax.get_yaxis_transform(), ha='right', va='bottom', color='gray', fontsize=9)
+    ax.axhline(y=9.0, color="gray", linestyle="dotted", alpha=0.5)
+    ax.text(
+        1.0,
+        9.02,
+        r"$3\sigma$          ",
+        transform=ax.get_yaxis_transform(),
+        ha="right",
+        va="bottom",
+        color="gray",
+        fontsize=9,
+    )
 
 
-    
 class inference:
-    def __init__(self,
-             model_nll,
-             initial_values: list[float],
-             list_parameters: list[str],
-             num_unconstrained_params: int,
-             model_grad=None):
+    def __init__(
+        self,
+        model_nll,
+        initial_values: list[float],
+        list_parameters: list[str],
+        num_unconstrained_params: int,
+        model_grad=None,
+    ):
         """
         Initialise the inference engine around a callable NLL function.
 
@@ -186,16 +220,14 @@ class inference:
         perform_profile_scan : Compute a profiled NLL scan over one parameter.
         """
 
-        self.model_nll                      = model_nll
-        self.initial_values                 = initial_values
-        self.list_parameters                = list_parameters
-        self.num_unconstrained_params       = num_unconstrained_params
-        self.model_grad                     = model_grad
-        self.pulls_global_fit               = None
+        self.model_nll = model_nll
+        self.initial_values = initial_values
+        self.list_parameters = list_parameters
+        self.num_unconstrained_params = num_unconstrained_params
+        self.model_grad = model_grad
+        self.pulls_global_fit = None
 
-    def perform_fit(self, 
-                    fit_strategy=2, 
-                    freeze_params=[]):
+    def perform_fit(self, fit_strategy=2, freeze_params=[]):
         """
         Run MIGRAD and store best-fit parameter values.
 
@@ -215,16 +247,18 @@ class inference:
         """
 
         # Instantiate the iminuit object
-        m = Minuit(self.model_nll,
-                    self.initial_values,
-                    grad=self.model_grad,
-                    name=tuple(self.list_parameters))
-        
+        m = Minuit(
+            self.model_nll,
+            self.initial_values,
+            grad=self.model_grad,
+            name=tuple(self.list_parameters),
+        )
+
         m.errordef = Minuit.LEAST_SQUARES
         strategy = fit_strategy
 
         # Freeze parameters in freeze_params list to initial values
-        if len(freeze_params)>=1:
+        if len(freeze_params) >= 1:
             for param in freeze_params:
                 m.fixed[param] = True
 
@@ -237,16 +271,18 @@ class inference:
         self.pulls_global_fit = np.array(m.values)
 
         # Displays results of the global fit
-        print(f'fit: \n {mg}')
-    
-    def perform_profile_scan(self, 
-                      parameter_name: str = '', 
-                      bound_range: tuple[float] = (0.0, 3.0), 
-                      fit_strategy: int = 2, 
-                      freeze_params: list[str] =[], 
-                      doStatOnly: bool = False,
-                      isConstrainedNP: bool = False,
-                      size: int = 100) -> tuple[list[float]]:
+        print(f"fit: \n {mg}")
+
+    def perform_profile_scan(
+        self,
+        parameter_name: str = "",
+        bound_range: tuple[float] = (0.0, 3.0),
+        fit_strategy: int = 2,
+        freeze_params: list[str] = [],
+        doStatOnly: bool = False,
+        isConstrainedNP: bool = False,
+        size: int = 100,
+    ) -> tuple[list[float]]:
         """
         Profile the NLL along `parameter_name` and plot the scan.
 
@@ -288,11 +324,13 @@ class inference:
             called yet.
         """
 
-        m = Minuit(self.model_nll,
-                   self.initial_values,
-                   grad=self.model_grad,
-                   name=tuple(self.list_parameters))
-            
+        m = Minuit(
+            self.model_nll,
+            self.initial_values,
+            grad=self.model_grad,
+            name=tuple(self.list_parameters),
+        )
+
         m.errordef = Minuit.LEAST_SQUARES
         m.strategy = fit_strategy
 
@@ -300,13 +338,12 @@ class inference:
             m.fixed[param] = True
 
         # Profile fit: subtract_min=True returns \Delta NLL
-        scan_points, NLL_value, _ = m.mnprofile(parameter_name, 
-                                                bound=bound_range, 
-                                                subtract_min=True,
-                                                size = size)
+        scan_points, NLL_value, _ = m.mnprofile(
+            parameter_name, bound=bound_range, subtract_min=True, size=size
+        )
 
-        # Optionally plot a stat-only NLL curve 
-        if doStatOnly: 
+        # Optionally plot a stat-only NLL curve
+        if doStatOnly:
             if self.pulls_global_fit is None:
                 raise RuntimeError(
                     "perform_fit() must be called before doStatOnly=True, "
@@ -314,11 +351,13 @@ class inference:
                 )
 
             # Re-initialize with global fit pulls so that fixed params are at the best-fit point
-            m_StatOnly = Minuit(self.model_nll,
-                                self.pulls_global_fit,
-                                grad=self.model_grad,
-                                name=tuple(self.list_parameters))
-        
+            m_StatOnly = Minuit(
+                self.model_nll,
+                self.pulls_global_fit,
+                grad=self.model_grad,
+                name=tuple(self.list_parameters),
+            )
+
             m_StatOnly.errordef = Minuit.LEAST_SQUARES
             m_StatOnly.strategy = fit_strategy
 
@@ -327,16 +366,14 @@ class inference:
                 m_StatOnly.fixed[param] = True
 
             # Additionally fix nuisance parameters (constrained NPs)
-            for param in self.list_parameters[self.num_unconstrained_params:]:
+            for param in self.list_parameters[self.num_unconstrained_params :]:
                 m_StatOnly.fixed[param] = True
-            
-            scan_points_StatOnly, NLL_value_StatOnly, _ = m_StatOnly.mnprofile(parameter_name, 
-                                                                               bound=bound_range, 
-                                                                               subtract_min=True,
-                                                                                size = size)
-            
+
+            scan_points_StatOnly, NLL_value_StatOnly, _ = m_StatOnly.mnprofile(
+                parameter_name, bound=bound_range, subtract_min=True, size=size
+            )
+
             return scan_points, NLL_value, scan_points_StatOnly, NLL_value_StatOnly
 
         else:
             return scan_points, NLL_value
-    

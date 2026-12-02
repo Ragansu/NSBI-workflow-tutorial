@@ -1,4 +1,5 @@
 import torch
+
 torch.set_float32_matmul_precision("medium")
 import torch.nn as nn
 import pytorch_lightning as pl
@@ -8,14 +9,15 @@ from torch.utils.data import DataLoader
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor
 
+
 class PrintEpochMetrics(pl.Callback):
     def on_validation_epoch_end(self, trainer, pl_module):
         m = trainer.callback_metrics
-        
+
         output = f"Epoch {trainer.current_epoch:4d} | "
 
         lr = trainer.optimizers[0].param_groups[0]["lr"]
-        
+
         output += f"lr = {lr:.3e} | "
 
         if "train_loss" in m:
@@ -26,8 +28,9 @@ class PrintEpochMetrics(pl.Callback):
             output += f"val_loss = {m['val_loss'].item():.6f} | "
         if "val_acc" in m:
             output += f"val_acc = {m['val_acc'].item():.4f}"
-        
+
         print(output)
+
 
 class LossHistory(pl.Callback):
 

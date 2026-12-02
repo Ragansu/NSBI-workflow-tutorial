@@ -23,7 +23,9 @@ from HiggsML.systematics import systematics
 
 from nsbi_common_utils.configuration import load_pipeline_config
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 
@@ -32,8 +34,15 @@ def load_config(path: str) -> dict:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Stream the HiggsML dataset, subsample per process, apply systematics and write ROOT files.")
-    parser.add_argument("--config", type=str, default="config.pipeline.yaml", help="Configuration file path.")
+    parser = argparse.ArgumentParser(
+        description="Stream the HiggsML dataset, subsample per process, apply systematics and write ROOT files."
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="config.pipeline.yaml",
+        help="Configuration file path.",
+    )
     return parser.parse_args()
 
 
@@ -61,14 +70,26 @@ def resolve_fractions(data_cfg: dict, processes: list) -> dict:
     return out
 
 
-def select_events(pf: pq.ParquetFile, fractions: dict, seed: int, n_test: int = 0) -> tuple:
+def select_events(
+    pf: pq.ParquetFile, fractions: dict, seed: int, n_test: int = 0
+) -> tuple:
     """Weights-only pass over the whole file.
 
     Draws one uniform number per row from a stream seeded with ``seed`` and consumed in row-group order, keeps rows of process ``p`` with ``u < fractions[p]``, and accumulates per-process counts and weight sums before and after the selection. Rows with global index below ``n_test`` belong to the challenge's reserved test region: they are never kept, and they are tallied separately under ``n_test``/``w_test`` instead of ``n_all``/``w_all``. ``w_region`` is the total weight of every label (including processes that are not requested) in the training region, needed for the global rescale. Returns the per-process statistics, the training-region total and the boolean keep mask of every row group.
     """
     rng = np.random.default_rng(seed)
     masks = {}
-    stats = {p: {"n_all": 0, "w_all": 0.0, "n_kept": 0, "w_kept": 0.0, "n_test": 0, "w_test": 0.0} for p in fractions}
+    stats = {
+        p: {
+            "n_all": 0,
+            "w_all": 0.0,
+            "n_kept": 0,
+            "w_kept": 0.0,
+            "n_test": 0,
+            "w_test": 0.0,
+        }
+        for p in fractions
+    }
     w_region = 0.0
     offset = 0
     for rg in range(pf.num_row_groups):
@@ -76,12 +97,14 @@ def select_events(pf: pq.ParquetFile, fractions: dict, seed: int, n_test: int = 
         labels = tbl.column("detailed_labels")
         w = tbl.column("weights").to_numpy().astype(np.float64)
         u = rng.random(len(w))
-        in_train = (np.arange(offset, offset + len(w)) >= n_test)
+        in_train = np.arange(offset, offset + len(w)) >= n_test
         offset += len(w)
         w_region += float(w[in_train].sum())
         keep = np.zeros(len(w), dtype=bool)
         for p, f in fractions.items():
-            is_p = np.asarray(pc.equal(labels, p).to_numpy(zero_copy_only=False), dtype=bool)
+            is_p = np.asarray(
+                pc.equal(labels, p).to_numpy(zero_copy_only=False), dtype=bool
+            )
             is_p_train = is_p & in_train
             kept_p = is_p_train & (u < f)
             keep |= kept_p
@@ -106,7 +129,9 @@ def iter_chunks(pf: pq.ParquetFile, chunk_rows: int, masks: dict):
             continue
         tbl = pf.read_row_group(rg)
         n += tbl.num_rows
-        tbl = tbl.append_column("event_id", pa.array(np.arange(offset, offset + n_rg, dtype=np.int64)))
+        tbl = tbl.append_column(
+            "event_id", pa.array(np.arange(offset, offset + n_rg, dtype=np.int64))
+        )
         offset += n_rg
         tables.append(tbl.filter(pa.array(masks[rg])))
         if n >= chunk_rows:
@@ -156,7 +181,9 @@ def main() -> None:
     output_dir = config["output"]["dir"]
 
     # Inject the shared seed into each systematic's settings, as before; TES/JES are deterministic, the seed only matters for soft-MET smearing.
-    syst_settings = {name: dict(syst_args) for name, syst_args in config["systematics"].items()}
+    syst_settings = {
+        name: dict(syst_args) for name, syst_args in config["systematics"].items()
+    }
     for syst_args in syst_settings.values():
         syst_args["seed"] = seed
     variations = {"nominal": {}}
@@ -164,14 +191,18 @@ def main() -> None:
 
     pf, metadata = open_source(data_cfg["url"])
     total_rows = int(metadata.get("total_rows", pf.metadata.num_rows))
-    logger.info(f"Source: {total_rows} rows in {pf.num_row_groups} row groups; {chunk_rows} rows per chunk")
+    logger.info(
+        f"Source: {total_rows} rows in {pf.num_row_groups} row groups; {chunk_rows} rows per chunk"
+    )
 
     # Same split as HiggsML.datasets.Data(test_size=...): the first int(test_size * total_rows) rows are the challenge's held-out test region and are never used for training.
     test_size = float(data_cfg.get("test_size", 0.3))
     if not 0.0 <= test_size < 1.0:
         raise ValueError(f"data.test_size must be in [0, 1), got {test_size}")
     n_test = int(test_size * total_rows)
-    logger.info(f"Reserved test region: first {n_test} rows (test_size={test_size}); training region: {total_rows - n_test} rows")
+    logger.info(
+        f"Reserved test region: first {n_test} rows (test_size={test_size}); training region: {total_rows - n_test} rows"
+    )
 
     fractions = resolve_fractions(data_cfg, processes)
     logger.info(f"Per-process keep fractions: {fractions}")
@@ -181,47 +212,71 @@ def main() -> None:
         # Reduce every fraction so all processes keep the same expected count as the smallest one. Re-running the pass with the same seed keeps the selection nested inside the first one.
         target = min(stats[p]["n_kept"] for p in processes)
         fractions = {p: fractions[p] * target / stats[p]["n_kept"] for p in processes}
-        logger.info(f"Balancing enabled: every process reduced to ~{target} events; effective fractions {fractions}")
+        logger.info(
+            f"Balancing enabled: every process reduced to ~{target} events; effective fractions {fractions}"
+        )
         stats, w_region, masks = select_events(pf, fractions, seed, n_test)
 
     # HiggsML.datasets.Data.load_train_set rescales whatever it loads by one global factor so that the total weight equals the metadata sum_weights; reproduce that so the yields match the challenge's convention regardless of test_size.
     sum_weights = float(metadata.get("sum_weights", 0.0))
-    global_factor = sum_weights / w_region if sum_weights > 0.0 and w_region > 0.0 else 1.0
-    logger.info(f"Training region holds {w_region:.1f} of the metadata sum_weights {sum_weights:.1f}: global weight factor {global_factor:.6f}")
+    global_factor = (
+        sum_weights / w_region if sum_weights > 0.0 and w_region > 0.0 else 1.0
+    )
+    logger.info(
+        f"Training region holds {w_region:.1f} of the metadata sum_weights {sum_weights:.1f}: global weight factor {global_factor:.6f}"
+    )
 
     factor = {}
     logger.info("Per-process selection (training region only):")
     for p in processes:
         s = stats[p]
         if s["w_kept"] <= 0.0:
-            raise ValueError(f"No events of process '{p}' selected; check data.fractions")
+            raise ValueError(
+                f"No events of process '{p}' selected; check data.fractions"
+            )
         factor[p] = global_factor * s["w_all"] / s["w_kept"]
-        logger.info(f"  {p:10s} all={s['n_all']:>11d}  kept={s['n_kept']:>10d} ({100.0 * s['n_kept'] / max(s['n_all'], 1):6.2f}%)  "
-                    f"region yield={s['w_all']:12.1f} -> {global_factor * s['w_all']:12.1f}  weight factor={factor[p]:.6f}  "
-                    f"[test region: {s['n_test']} events, weight {s['w_test']:.1f}]")
+        logger.info(
+            f"  {p:10s} all={s['n_all']:>11d}  kept={s['n_kept']:>10d} ({100.0 * s['n_kept'] / max(s['n_all'], 1):6.2f}%)  "
+            f"region yield={s['w_all']:12.1f} -> {global_factor * s['w_all']:12.1f}  weight factor={factor[p]:.6f}  "
+            f"[test region: {s['n_test']} events, weight {s['w_test']:.1f}]"
+        )
     log_rss("selection pass")
 
     os.makedirs(output_dir, exist_ok=True)
-    writers = {name: RootWriter(os.path.join(output_dir, f"dataset_{name}.root")) for name in variations}
+    writers = {
+        name: RootWriter(os.path.join(output_dir, f"dataset_{name}.root"))
+        for name in variations
+    }
 
     n_seen = 0
     try:
         for ichunk, (n_read, df_chunk) in enumerate(iter_chunks(pf, chunk_rows, masks)):
             n_seen += n_read
             if df_chunk.empty:
-                logger.info(f"Chunk {ichunk}: no selected events ({n_seen}/{total_rows} rows read)")
+                logger.info(
+                    f"Chunk {ichunk}: no selected events ({n_seen}/{total_rows} rows read)"
+                )
                 continue
-            df_chunk["weights"] = df_chunk["weights"].to_numpy() * df_chunk["detailed_labels"].map(factor).to_numpy()
-            logger.info(f"Chunk {ichunk}: {len(df_chunk)} selected events ({n_seen}/{total_rows} rows read)")
+            df_chunk["weights"] = (
+                df_chunk["weights"].to_numpy()
+                * df_chunk["detailed_labels"].map(factor).to_numpy()
+            )
+            logger.info(
+                f"Chunk {ichunk}: {len(df_chunk)} selected events ({n_seen}/{total_rows} rows read)"
+            )
 
             for name, syst_args in variations.items():
-                df_var = systematics(data_set=df_chunk, dopostprocess=False, **syst_args)
+                df_var = systematics(
+                    data_set=df_chunk, dopostprocess=False, **syst_args
+                )
                 df_var = df_var.query(selections)
                 for p in processes:
                     df_p = df_var[df_var["detailed_labels"] == p]
                     if len(df_p) == 0:
                         continue
-                    columns_to_keep = [c for c in df_p.columns if c != "detailed_labels"]
+                    columns_to_keep = [
+                        c for c in df_p.columns if c != "detailed_labels"
+                    ]
                     writers[name].write(f"tree_{p}", df_p[columns_to_keep])
                 del df_var
                 gc.collect()
@@ -238,7 +293,9 @@ def main() -> None:
 
     for name, writer in writers.items():
         for tree_name, (n, s) in sorted(writer.stats.items()):
-            logger.info(f"  {name:10s} {tree_name:14s} events={n:>10d}  sum of weights={s:12.1f}")
+            logger.info(
+                f"  {name:10s} {tree_name:14s} events={n:>10d}  sum of weights={s:12.1f}"
+            )
         logger.info(f"Wrote {writer.path}")
 
     # Never leave the extracted parquet behind: HTCondor would ship it back to the submit node.

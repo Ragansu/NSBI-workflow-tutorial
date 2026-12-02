@@ -74,6 +74,7 @@ def sample_mixture(components, n, rng):
     rng.shuffle(x)  # avoid block-ordering by component
     return x
 
+
 def add_reco_smearing(df, rng):
     """Add x1,...,x5 as independently smeared versions of y1,...,y5."""
     scale, resolution = smearing_parameters()
@@ -89,6 +90,7 @@ def add_reco_smearing(df, rng):
     df[reco] = x
     return df
 
+
 rng = np.random.default_rng(42)
 
 # --- Background ---
@@ -100,9 +102,7 @@ background["label"] = 0
 background["weight"] = LAM_BKG / n_bkg  # total yield = LAM_BKG
 
 # --- Signal ---
-signal = pd.DataFrame(
-    sample_mixture(signal_components(), n_sig, rng), columns=features
-)
+signal = pd.DataFrame(sample_mixture(signal_components(), n_sig, rng), columns=features)
 signal["fold"] = rng.integers(0, 2, size=n_sig)
 signal["label"] = 1
 signal["weight"] = LAM_SIG / n_sig  # total yield = LAM_SIG

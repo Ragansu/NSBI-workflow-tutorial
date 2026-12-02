@@ -11,34 +11,39 @@ from nsbi_common_utils.configuration import load_pipeline_config
 import logging
 import warnings
 
-sys.path.append('../src')
+sys.path.append("../src")
 import nsbi_common_utils
 from nsbi_common_utils import datasets
 
-warnings.simplefilter(action='ignore', category=FutureWarning)
+warnings.simplefilter(action="ignore", category=FutureWarning)
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 hep.style.use(hep.style.ATLAS)
 
+
 def load_config(path: str) -> dict:
     return load_pipeline_config(path)
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Process HiggsML data features.")
     parser.add_argument(
-        "--config", 
-        type=str, 
+        "--config",
+        type=str,
         default="config.pipeline.yaml",
-        help="Path to configuration file."
+        help="Path to configuration file.",
     )
     return parser.parse_args()
+
 
 def process_data(df: dict, input_features_by_jet: dict, branches: list) -> tuple:
     """
     Apply feature engineering to all samples in all regions.
-    
+
     Returns:
         (modified_df_dict, list_of_new_branch_names)
     """
@@ -48,12 +53,14 @@ def process_data(df: dict, input_features_by_jet: dict, branches: list) -> tuple
     nominal_data = df["Nominal"]
 
     logger.info("Computing medians from Nominal samples for imputation...")
-    for sample, sample_dataset in nominal_data.items(): 
+    for sample, sample_dataset in nominal_data.items():
         median_feature[sample] = {}
         for n_jets, feat_list in input_features_by_jet.items():
             for feature in feat_list:
                 # Calculate median for events with n_jets >= threshold
-                vals = sample_dataset.loc[sample_dataset['PRI_n_jets'] >= n_jets, feature]
+                vals = sample_dataset.loc[
+                    sample_dataset["PRI_n_jets"] >= n_jets, feature
+                ]
                 median_feature[sample][feature] = np.median(vals)
 
     logger.info("Applying feature engineering to all regions and samples...")
@@ -62,30 +69,33 @@ def process_data(df: dict, input_features_by_jet: dict, branches: list) -> tuple
     # 2. Apply engineering to all datasets (systematics/regions)
     for region, sample_datasets in df.items():
         for sample, sample_dataset in sample_datasets.items():
-            
-            df_modified = sample_dataset.copy()
-            
-            # --- Categorical jet masks ---
-            df_modified['njet_0'] = (df_modified['PRI_n_jets'] == 0).astype(int)
-            df_modified['njet_1'] = (df_modified['PRI_n_jets'] == 1).astype(int)
-            df_modified['njet_2'] = (df_modified['PRI_n_jets'] >= 2).astype(int)
 
-            for mask_name in ['njet_0', 'njet_1', 'njet_2']:
+            df_modified = sample_dataset.copy()
+
+            # --- Categorical jet masks ---
+            df_modified["njet_0"] = (df_modified["PRI_n_jets"] == 0).astype(int)
+            df_modified["njet_1"] = (df_modified["PRI_n_jets"] == 1).astype(int)
+            df_modified["njet_2"] = (df_modified["PRI_n_jets"] >= 2).astype(int)
+
+            for mask_name in ["njet_0", "njet_1", "njet_2"]:
                 if mask_name not in branches_to_add:
                     branches_to_add.append(mask_name)
 
             # --- Jet feature processing ---
             for n_jets, feat_list in input_features_by_jet.items():
-                mask_col = f'jet{n_jets}_mask'
-                df_modified[mask_col] = (df_modified['PRI_n_jets'] >= n_jets).astype(float)
-                
+                mask_col = f"jet{n_jets}_mask"
+                df_modified[mask_col] = (df_modified["PRI_n_jets"] >= n_jets).astype(
+                    float
+                )
+
                 if mask_col not in branches_to_add:
                     branches_to_add.append(mask_col)
 
                 for feat in feat_list:
-                    df_modified[feat] = df_modified[feat].where(df_modified['PRI_n_jets'] >= n_jets, 
-                                                                median_feature[sample][feat])
-                    
+                    df_modified[feat] = df_modified[feat].where(
+                        df_modified["PRI_n_jets"] >= n_jets,
+                        median_feature[sample][feat],
+                    )
 
             # --- Log transformations when distributions spread out ---
             for feat in branches:
@@ -96,9 +106,9 @@ def process_data(df: dict, input_features_by_jet: dict, branches: list) -> tuple
 
                 # Only apply log if all values are positive and range is large
                 if (np.amin(kin) > 0.0) and (np.amax(kin) > 100.0):
-                    log_feat = f'log_{feat}'
+                    log_feat = f"log_{feat}"
                     df_modified[log_feat] = np.log(kin + 10.0)
-                    
+
                     if log_feat not in branches_to_add:
                         branches_to_add.append(log_feat)
 
@@ -113,65 +123,86 @@ def main() -> None:
 
     features = config["features"]
 
-     # Specify branches to load from the ROOT ntuples
-    input_features_noJets = ['PRI_lep_pt', 'PRI_lep_eta', 'PRI_lep_phi', 'PRI_had_pt', 'PRI_had_eta',
-        'PRI_had_phi', 'PRI_met', 'PRI_met_phi', 'DER_mass_transverse_met_lep',
-        'DER_mass_vis', 'DER_pt_h', 'DER_deltar_had_lep', 'DER_pt_tot', 'DER_sum_pt',
-        'DER_pt_ratio_lep_had', 'DER_met_phi_centrality']
-    
+    # Specify branches to load from the ROOT ntuples
+    input_features_noJets = [
+        "PRI_lep_pt",
+        "PRI_lep_eta",
+        "PRI_lep_phi",
+        "PRI_had_pt",
+        "PRI_had_eta",
+        "PRI_had_phi",
+        "PRI_met",
+        "PRI_met_phi",
+        "DER_mass_transverse_met_lep",
+        "DER_mass_vis",
+        "DER_pt_h",
+        "DER_deltar_had_lep",
+        "DER_pt_tot",
+        "DER_sum_pt",
+        "DER_pt_ratio_lep_had",
+        "DER_met_phi_centrality",
+    ]
+
     input_features_noJets = [feat for feat in input_features_noJets if feat in features]
 
-    input_features_1Jets = ['PRI_jet_leading_pt', 'PRI_jet_leading_eta',
-        'PRI_jet_leading_phi',
-        'PRI_jet_all_pt']
+    input_features_1Jets = [
+        "PRI_jet_leading_pt",
+        "PRI_jet_leading_eta",
+        "PRI_jet_leading_phi",
+        "PRI_jet_all_pt",
+    ]
 
     input_features_1Jets = [feat for feat in input_features_1Jets if feat in features]
 
-    input_features_2Jets = ['PRI_jet_subleading_pt',
-        'PRI_jet_subleading_eta', 'PRI_jet_subleading_phi', 'DER_deltaeta_jet_jet', 'DER_mass_jet_jet',
-        'DER_prodeta_jet_jet',
-        'DER_lep_eta_centrality']
+    input_features_2Jets = [
+        "PRI_jet_subleading_pt",
+        "PRI_jet_subleading_eta",
+        "PRI_jet_subleading_phi",
+        "DER_deltaeta_jet_jet",
+        "DER_mass_jet_jet",
+        "DER_prodeta_jet_jet",
+        "DER_lep_eta_centrality",
+    ]
 
     input_features_2Jets = [feat for feat in input_features_2Jets if feat in features]
 
-    input_features_nJets = ['PRI_n_jets']
+    input_features_nJets = ["PRI_n_jets"]
 
     input_features_nJets = [feat for feat in input_features_nJets if feat in features]
 
-    branches_to_load = input_features_noJets \
-                        + input_features_1Jets \
-                        + input_features_2Jets \
-                        + input_features_nJets
+    branches_to_load = (
+        input_features_noJets
+        + input_features_1Jets
+        + input_features_2Jets
+        + input_features_nJets
+    )
 
     # Carry the source row index written by data_loader through to the processed trees; fold assignment keys on it so the same event lands in the same fold in every variation.
-    _fit_config = nsbi_common_utils.configuration.ConfigManager(file_path_string=config['fit_config_path'])
+    _fit_config = nsbi_common_utils.configuration.ConfigManager(
+        file_path_string=config["fit_config_path"]
+    )
     _sample0 = _fit_config.config["Samples"][0]
     with uproot.open(f"{_sample0['SamplePath']}:{_sample0['Tree']}") as _tree:
         if "event_id" in _tree.keys() and "event_id" not in branches_to_load:
             branches_to_load.append("event_id")
 
-
-    input_features_by_jet = {
-        1: input_features_1Jets, 
-        2: input_features_2Jets
-    }
+    input_features_by_jet = {1: input_features_1Jets, 2: input_features_2Jets}
 
     try:
         logger.info("Loading dataset into Pandas DataFrames...")
         datasets_helper = nsbi_common_utils.datasets.datasets(
-                                                                config_path=config['fit_config_path'],
-                                                                branches_to_load=branches_to_load
-                                                            )
-        datasets_all = datasets_helper.load_datasets_from_config(load_systematics = True)
+            config_path=config["fit_config_path"], branches_to_load=branches_to_load
+        )
+        datasets_all = datasets_helper.load_datasets_from_config(load_systematics=True)
 
         logger.info("Applying feature engineering...")
         datasets_all, new_branches = process_data(
-            datasets_all, 
-            input_features_by_jet, 
-            branches=branches_to_load
+            datasets_all, input_features_by_jet, branches=branches_to_load
         )
 
-        logger.info(f"Adding {len(new_branches)} new engineered features to output schema.")
+        logger.info(
+            f"Adding {len(new_branches)} new engineered features to output schema."
+        )
         datasets_helper.add_appended_branches(new_branches)
 
         # Assign k-fold indices.
@@ -183,11 +214,19 @@ def main() -> None:
                 for sample_name, df in sample_dict.items():
                     if "event_id" in df.columns:
                         with np.errstate(over="ignore"):
-                            mixed = df["event_id"].to_numpy().astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15) + fold_seed
-                        df["fold_index"] = ((mixed >> np.uint64(33)) % np.uint64(num_folds)).astype(np.int64)
+                            mixed = (
+                                df["event_id"].to_numpy().astype(np.uint64)
+                                * np.uint64(0x9E3779B97F4A7C15)
+                                + fold_seed
+                            )
+                        df["fold_index"] = (
+                            (mixed >> np.uint64(33)) % np.uint64(num_folds)
+                        ).astype(np.int64)
                     else:
                         # Datasets written before event_id existed: fall back to a permutation seeded on the sample name only. Folds then line up across variations only if every tree holds the same events in the same order; rerun data_loader to get event_id.
-                        logger.warning(f"{region_key}/{sample_name}: no event_id branch, fold assignment is not guaranteed to match across systematic variations")
+                        logger.warning(
+                            f"{region_key}/{sample_name}: no event_id branch, fold assignment is not guaranteed to match across systematic variations"
+                        )
                         digest = hashlib.sha256(sample_name.encode("utf-8")).hexdigest()
                         rng = np.random.RandomState(int(digest, 16) % (2**31))
                         df["fold_index"] = rng.permutation(len(df)) % num_folds

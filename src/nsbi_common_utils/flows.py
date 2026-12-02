@@ -26,7 +26,7 @@ class CustomDataset(Dataset):
     def __init__(self, pd_dataset, columns, device=None):
         self.data = pd_dataset[columns].values
         self.columns = columns
-        #self.weights = pd_dataset["weights_normed"].values
+        # self.weights = pd_dataset["weights_normed"].values
         self.weights = pd_dataset["weights"].values
         if device is not None:
             self.data = torch.tensor(self.data, dtype=torch.float32).to(device)
@@ -66,9 +66,9 @@ def evaluate_flow(flow, test_loader, directory, columns, process):
             sample_list.append(samples)
             data_list.append(data)
             weights_list.append(weights)
-            #print("Length of data: ", len(data))
-            #print("Length of sample: ", len(sample))
-            #print("Length of weights: ", len(weights))
+            # print("Length of data: ", len(data))
+            # print("Length of sample: ", len(sample))
+            # print("Length of weights: ", len(weights))
     sample = np.concatenate(sample_list)
     data = np.concatenate(data_list)
     weights = np.concatenate(weights_list)
@@ -76,8 +76,22 @@ def evaluate_flow(flow, test_loader, directory, columns, process):
     # plot
     for i, column in enumerate(columns):
         fig, ax = plt.subplots()
-        ax.hist(data[:, i], bins=100, histtype="step", label="Test data", weights=weights, density=False)
-        ax.hist(sample[:, i], bins=100, histtype="step", label="Flow", weights=weights, density=False)
+        ax.hist(
+            data[:, i],
+            bins=100,
+            histtype="step",
+            label="Test data",
+            weights=weights,
+            density=False,
+        )
+        ax.hist(
+            sample[:, i],
+            bins=100,
+            histtype="step",
+            label="Flow",
+            weights=weights,
+            density=False,
+        )
         ax.set_xlabel(column)
         ax.legend()
         fig.savefig(directory + f"flow_{process}_{column}.png")

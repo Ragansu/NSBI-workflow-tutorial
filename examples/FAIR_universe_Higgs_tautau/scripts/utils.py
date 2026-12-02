@@ -3,19 +3,35 @@ import pandas as pd
 import mplhep as hep
 import matplotlib.pyplot as plt
 
-def calculate_preselection_observable(pred_NN_incl, samples_list, signal_processes, background_processes, pre_factor_dict = {}):
+
+def calculate_preselection_observable(
+    pred_NN_incl,
+    samples_list,
+    signal_processes,
+    background_processes,
+    pre_factor_dict={},
+):
 
     signal_sum = np.sum(
-        [pre_factor_dict[signal] * pred_NN_incl[:, samples_list[signal]] for signal in signal_processes], axis=0
+        [
+            pre_factor_dict[signal] * pred_NN_incl[:, samples_list[signal]]
+            for signal in signal_processes
+        ],
+        axis=0,
     )
 
     background_sum = np.sum(
-        [pre_factor_dict[background] * pred_NN_incl[:, samples_list[background]] for background in background_processes], axis=0
+        [
+            pre_factor_dict[background] * pred_NN_incl[:, samples_list[background]]
+            for background in background_processes
+        ],
+        axis=0,
     )
     # the preselection score as defined above - log(P_S/P_B)
-    presel_score = np.log(signal_sum/background_sum)
+    presel_score = np.log(signal_sum / background_sum)
 
     return presel_score
+
 
 def preselection_using_score(dataset, channel_selections):
 
@@ -24,20 +40,15 @@ def preselection_using_score(dataset, channel_selections):
 
     for channel, selection_dict in channel_selections.items():
 
-        selection = selection_dict['preselections']
-        
+        selection = selection_dict["preselections"]
+
         dataset_channel[channel] = dataset.query(selection)
 
     return dataset_channel
 
 
 def plot_kinematic_features(
-    columns,
-    nbins,
-    variations_to_plot,
-    dataset_dict,
-    xlabel_dict,
-    samples_list
+    columns, nbins, variations_to_plot, dataset_dict, xlabel_dict, samples_list
 ):
     """
     For each feature in `columns`, builds weighted histograms for each (label, variation)
@@ -73,7 +84,7 @@ def plot_kinematic_features(
     for feature in columns:
         for label in samples_list:
             # Compute bins from the 'nominal' dataset
-            arr_nom = dataset_dict['Nominal'][label][feature].to_numpy()
+            arr_nom = dataset_dict["Nominal"][label][feature].to_numpy()
             bins = np.histogram_bin_edges(arr_nom, bins=nbins)
             bins_dict[feature] = bins
             break
@@ -95,12 +106,14 @@ def plot_kinematic_features(
     axes = axes.flatten()
 
     # Prepare color/linestyle maps
-    palette = plt.rcParams['axes.prop_cycle'].by_key()['color']
-    color_label_map = {lbl: palette[i % len(palette)] for i, lbl in enumerate(samples_list)}
+    palette = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    color_label_map = {
+        lbl: palette[i % len(palette)] for i, lbl in enumerate(samples_list)
+    }
     linestyle_map = {
-        variations_to_plot[0]: '-',
-        variations_to_plot[1]: '--',
-        variations_to_plot[2]: '--'
+        variations_to_plot[0]: "-",
+        variations_to_plot[1]: "--",
+        variations_to_plot[2]: "--",
     }
 
     # Plot each feature in its own Axes
@@ -110,26 +123,21 @@ def plot_kinematic_features(
                 hep.histplot(
                     hist[feature][label][variation],
                     bins=bins_dict[feature],
-                    label=(label if variation == 'Nominal' else None),
+                    label=(label if variation == "Nominal" else None),
                     ax=ax,
                     linewidth=1.5,
                     color=color_label_map[label],
-                    linestyle=linestyle_map.get(variation, '-')
+                    linestyle=linestyle_map.get(variation, "-"),
                 )
 
-        ax.set_yscale('log')
+        ax.set_yscale("log")
         ax.set_xlabel(xlabel_dict.get(feature, feature), size=14)
-        ax.set_ylabel('Events', size=14)
+        ax.set_ylabel("Events", size=14)
         ax.legend()
 
     # If there are unused subplots (e.g. 3 features → 4 subplots), turn off extras
     for i in range(n_plots, len(axes)):
-        axes[i].axis('off')
+        axes[i].axis("off")
 
     plt.tight_layout()
     return fig, axes
-
-
-
-
-

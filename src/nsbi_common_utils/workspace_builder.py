@@ -7,14 +7,16 @@ from typing import Union, Dict, Any, List, Tuple
 import nsbi_common_utils
 from nsbi_common_utils import configuration, datasets
 import logging
-logging.basicConfig(filename="workspace.log",
-                    encoding="utf-8",
-                    filemode="w",
-                    format="{asctime} - {levelname} - {message}",
-                    style="{",
-                    datefmt="%Y-%m-%d %H:%M",
-                    level=logging.WARNING,
-                    )
+
+logging.basicConfig(
+    filename="workspace.log",
+    encoding="utf-8",
+    filemode="w",
+    format="{asctime} - {levelname} - {message}",
+    style="{",
+    datefmt="%Y-%m-%d %H:%M",
+    level=logging.WARNING,
+)
 
 
 class WorkspaceBuilder:
@@ -40,24 +42,30 @@ class WorkspaceBuilder:
 
     def __init__(self, config_path: Union[pathlib.Path, str]) -> None:
         self.config_path = config_path
-        self.config = nsbi_common_utils.configuration.ConfigManager(file_path_string = config_path)
+        self.config = nsbi_common_utils.configuration.ConfigManager(
+            file_path_string=config_path
+        )
         self.config_dict = self.config.config
-        self.ParametersToFit = self.config_dict["General"]["Measurement"].get("ParametersToFit", None)
+        self.ParametersToFit = self.config_dict["General"]["Measurement"].get(
+            "ParametersToFit", None
+        )
         self._check_ParametersToFit()
 
     def _check_ParametersToFit(self):
         poi = self.config_dict["General"]["Measurement"].get("POI", "")
         if (self.ParametersToFit) and (poi not in self.ParametersToFit):
-            logging.warning(f'The POI {poi} is not included in the ParametersToFit. Adding the POI {poi} to ParametersToFit list.')
+            logging.warning(
+                f"The POI {poi} is not included in the ParametersToFit. Adding the POI {poi} to ParametersToFit list."
+            )
             self.ParametersToFit.append(poi)
         elif self.ParametersToFit is None:
-            logging.warning('No ParametersToFit specified in config. All parameters will be included in the fitting.')
-        
+            logging.warning(
+                "No ParametersToFit specified in config. All parameters will be included in the fitting."
+            )
 
-
-    def normfactor_modifiers(self,
-                             region_name: str,
-                             sample_name: str) -> list[dict[str, Any]]:
+    def normfactor_modifiers(
+        self, region_name: str, sample_name: str
+    ) -> list[dict[str, Any]]:
         """Return normfactor modifiers that affect a given sample in a region.
 
         Iterates over all ``NormFactors`` in the configuration and keeps only those whose ``Region`` and ``Samples`` lists include the requested region/sample (or are unset, meaning they apply everywhere).
@@ -89,18 +97,24 @@ class WorkspaceBuilder:
                 if sample_name not in samples_affected:
                     continue
                 else:
-                    modifiers.append({"name": norm_factor_name, 
-                                      "data": norm_factor_data, 
-                                      "type": "normfactor"})
+                    modifiers.append(
+                        {
+                            "name": norm_factor_name,
+                            "data": norm_factor_data,
+                            "type": "normfactor",
+                        }
+                    )
         return modifiers
 
-    def normplusshape_modifiers(self,
-                                dataset           : pd.DataFrame,
-                                region            : dict[str, Any],
-                                sample            : dict[str, Any],
-                                systematic_dict   : dict[str, Any],
-                                nominal_data      : np.array,
-                                type_of_fit: str) -> list[dict[str, Any]]:
+    def normplusshape_modifiers(
+        self,
+        dataset: pd.DataFrame,
+        region: dict[str, Any],
+        sample: dict[str, Any],
+        systematic_dict: dict[str, Any],
+        nominal_data: np.array,
+        type_of_fit: str,
+    ) -> list[dict[str, Any]]:
         """Build a NormPlusShape modifier for one systematic on one sample.
 
         Histograms the up/down systematic variations, divides by the nominal to obtain variation ratios, and (for unbinned channels) attaches paths to the pre-computed density-ratio arrays.
@@ -126,60 +140,87 @@ class WorkspaceBuilder:
         list of dict
             A single-element list containing the modifier dictionary with keys ``"name"``, ``"type": "normplusshape"``, and ``"data"``.
         """
-        syst_name                      = systematic_dict["Name"]
-        
-        channel_name    = region["Name"]
-        sample_name     = sample["Name"]
-        sample_path     = sample["SamplePath"]
+        syst_name = systematic_dict["Name"]
+
+        channel_name = region["Name"]
+        sample_name = sample["Name"]
+        sample_path = sample["SamplePath"]
         region_variable = region["Variable"]
-        region_binning  = region["Binning"]
+        region_binning = region["Binning"]
 
         variation_data = {}
 
         for direction in ["Up", "Dn"]:
 
-            key_syst            = syst_name + '_' + direction
-            
-            weights             = dataset[key_syst][sample_name]["weights"].to_numpy()
-            
-            feature_var         = np.clip(dataset[key_syst][sample_name][region_variable],
-                                                          np.amin(region_binning), np.amax(region_binning))
-            
-            syst_var_data, _       = np.histogram(feature_var, weights = weights, bins = region_binning)
+            key_syst = syst_name + "_" + direction
+
+            weights = dataset[key_syst][sample_name]["weights"].to_numpy()
+
+            feature_var = np.clip(
+                dataset[key_syst][sample_name][region_variable],
+                np.amin(region_binning),
+                np.amax(region_binning),
+            )
+
+            syst_var_data, _ = np.histogram(
+                feature_var, weights=weights, bins=region_binning
+            )
 
             variation_data[direction] = syst_var_data / nominal_data
 
         if type_of_fit == "binned":
-        
-            modifiers = [{"name": syst_name,
-                          "type": "normplusshape",
-                          "data": {"hi_data": list(variation_data["Up"]),
-                                   "lo_data": list(variation_data["Dn"])}}]
+
+            modifiers = [
+                {
+                    "name": syst_name,
+                    "type": "normplusshape",
+                    "data": {
+                        "hi_data": list(variation_data["Up"]),
+                        "lo_data": list(variation_data["Dn"]),
+                    },
+                }
+            ]
         elif type_of_fit == "unbinned":
-            
+
             trained_models_list = self.config_dict.get("TrainedModels", None)
 
             idx_region = self.config.get_index_unbinned_regions(region["Name"])
-            idx_sample = self.config.get_sample_index_unbinned_regions(region["Name"], sample_name)
-            idx_syst = self.config.get_syst_index_unbinned_regions(region["Name"], sample_name, syst_name)
+            idx_sample = self.config.get_sample_index_unbinned_regions(
+                region["Name"], sample_name
+            )
+            idx_syst = self.config.get_syst_index_unbinned_regions(
+                region["Name"], sample_name, syst_name
+            )
 
-            variation_ratio_up         = trained_models_list[idx_region]["Models"][idx_sample]["Systematics"][idx_syst].get("RatiosUp", None)
-            variation_ratio_dn         = trained_models_list[idx_region]["Models"][idx_sample]["Systematics"][idx_syst].get("RatiosDn", None)
-            modifiers = [{"name": syst_name,
-                          "type": "normplusshape",
-                          "data": {"hi_data": list(variation_data["Up"]),
-                                   "hi_ratio": variation_ratio_up,
-                                   "lo_data": list(variation_data["Dn"]),
-                                   "lo_ratio": variation_ratio_dn}
-                         }]
+            variation_ratio_up = trained_models_list[idx_region]["Models"][idx_sample][
+                "Systematics"
+            ][idx_syst].get("RatiosUp", None)
+            variation_ratio_dn = trained_models_list[idx_region]["Models"][idx_sample][
+                "Systematics"
+            ][idx_syst].get("RatiosDn", None)
+            modifiers = [
+                {
+                    "name": syst_name,
+                    "type": "normplusshape",
+                    "data": {
+                        "hi_data": list(variation_data["Up"]),
+                        "hi_ratio": variation_ratio_up,
+                        "lo_data": list(variation_data["Dn"]),
+                        "lo_ratio": variation_ratio_dn,
+                    },
+                }
+            ]
 
         return modifiers
 
-    def sys_modifiers(self, dataset: pd.DataFrame,
-                      region: dict[str, Any],
-                      sample: dict[str, Any],
-                      nominal_data: np.array,
-                      type_of_fit: str = "binned") -> list[dict[str, Any]]:
+    def sys_modifiers(
+        self,
+        dataset: pd.DataFrame,
+        region: dict[str, Any],
+        sample: dict[str, Any],
+        nominal_data: np.array,
+        type_of_fit: str = "binned",
+    ) -> list[dict[str, Any]]:
         """Collect all systematic modifiers for a sample in a region.
 
         Loops over every systematic in the configuration, checks region/sample applicability, and delegates to :meth:`normplusshape_modifiers` for ``NormPlusShape`` types.
@@ -224,16 +265,22 @@ class WorkspaceBuilder:
                 else:
                     if systematic_dict["Type"] == "NormPlusShape":
                         modifiers += self.normplusshape_modifiers(
-                            dataset, region, sample, systematic_dict, nominal_data, type_of_fit
+                            dataset,
+                            region,
+                            sample,
+                            systematic_dict,
+                            nominal_data,
+                            type_of_fit,
                         )
                     else:
                         raise NotImplementedError(
                             "not supporting other systematic types yet"
                         )
         return modifiers
-        
 
-    def _region_payload(self, region: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    def _region_payload(
+        self, region: Dict[str, Any]
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """Load the datasets of one region once and build both its workspace channel and its observation.
 
         Parameters
@@ -253,15 +300,18 @@ class WorkspaceBuilder:
         """
         channel_name = region["Name"]
         channel_type = region["Type"]
-        type_of_fit  = channel_type
+        type_of_fit = channel_type
 
-        region_binning  = region.get("Binning", None)
+        region_binning = region.get("Binning", None)
         region_variable = region.get("Variable", None)
-        region_filters  = region["Filter"]
+        region_filters = region["Filter"]
 
         # Extract variable names used in the Filter expression so the dataset loader reads the columns needed for df.query()
-        filter_variables = [tok for tok in re.split(r'[<>=!&|()\s]+', region_filters)
-                            if tok and not tok.replace('.','',1).lstrip('-').isdigit()]
+        filter_variables = [
+            tok
+            for tok in re.split(r"[<>=!&|()\s]+", region_filters)
+            if tok and not tok.replace(".", "", 1).lstrip("-").isdigit()
+        ]
 
         if region_variable is None:
             # For unbinned regions with no explicit Variable, use the first filter variable for the dummy single-bin yield histogram
@@ -273,25 +323,44 @@ class WorkspaceBuilder:
             if v not in branches_to_load:
                 branches_to_load.append(v)
 
-        datasets            = nsbi_common_utils.datasets.datasets(self.config_path,
-                                                                  branches_to_load = branches_to_load.copy())
-        datasets_incl       = datasets.load_datasets_from_config(load_systematics = True)
-        dataset_region_dict = datasets.filter_region_by_type(datasets_incl, region = channel_name)
+        datasets = nsbi_common_utils.datasets.datasets(
+            self.config_path, branches_to_load=branches_to_load.copy()
+        )
+        datasets_incl = datasets.load_datasets_from_config(load_systematics=True)
+        dataset_region_dict = datasets.filter_region_by_type(
+            datasets_incl, region=channel_name
+        )
 
-        mc_samples   = [s for s in self.config_dict["Samples"] if not s.get("Data", False)]
+        mc_samples = [
+            s for s in self.config_dict["Samples"] if not s.get("Data", False)
+        ]
         data_samples = [s for s in self.config_dict["Samples"] if s.get("Data", False)]
         if len(data_samples) > 1:
-            raise NotImplementedError(f"Region {channel_name}: more than one sample is flagged `Data: True` ({[s['Name'] for s in data_samples]}); only one observed sample is supported.")
+            raise NotImplementedError(
+                f"Region {channel_name}: more than one sample is flagged `Data: True` ({[s['Name'] for s in data_samples]}); only one observed sample is supported."
+            )
 
         if region_binning is None:
-            feature_arr_tmp = dataset_region_dict["Nominal"][mc_samples[0]["Name"]][region_variable]
-            region_binning = np.linspace(np.amin(feature_arr_tmp), np.amax(feature_arr_tmp), num=2) # Dummy binning for a single event yield calculation in unbinned region
+            feature_arr_tmp = dataset_region_dict["Nominal"][mc_samples[0]["Name"]][
+                region_variable
+            ]
+            region_binning = np.linspace(
+                np.amin(feature_arr_tmp), np.amax(feature_arr_tmp), num=2
+            )  # Dummy binning for a single event yield calculation in unbinned region
             region["Binning"] = region_binning
 
         def histogram_of(sample_name: str) -> np.ndarray:
             dataset_sample = dataset_region_dict["Nominal"][sample_name]
-            feature_var    = np.clip(dataset_sample[region_variable], np.amin(region_binning), np.amax(region_binning))
-            hist, _        = np.histogram(feature_var, weights = dataset_sample["weights"].to_numpy(), bins = region_binning)
+            feature_var = np.clip(
+                dataset_sample[region_variable],
+                np.amin(region_binning),
+                np.amax(region_binning),
+            )
+            hist, _ = np.histogram(
+                feature_var,
+                weights=dataset_sample["weights"].to_numpy(),
+                bins=region_binning,
+            )
             return hist
 
         # Channel: one entry per MC sample with its nominal histogram and its normfactor and systematic modifiers
@@ -299,9 +368,17 @@ class WorkspaceBuilder:
         for sample_dict in mc_samples:
             sample_name = sample_dict["Name"]
             sample_data = histogram_of(sample_name)
-            modifiers   = self.normfactor_modifiers(channel_name, sample_name)
-            modifiers  += self.sys_modifiers(dataset_region_dict, region, sample_dict, sample_data, type_of_fit = type_of_fit)
-            samples.append({"name": sample_name, "data": list(sample_data), "modifiers": modifiers})
+            modifiers = self.normfactor_modifiers(channel_name, sample_name)
+            modifiers += self.sys_modifiers(
+                dataset_region_dict,
+                region,
+                sample_dict,
+                sample_data,
+                type_of_fit=type_of_fit,
+            )
+            samples.append(
+                {"name": sample_name, "data": list(sample_data), "modifiers": modifiers}
+            )
 
         channel = {"name": channel_name, "type": channel_type, "samples": samples}
 
@@ -310,7 +387,9 @@ class WorkspaceBuilder:
             observed_sample_names = [data_samples[0]["Name"]]
         else:
             observed_sample_names = [s["Name"] for s in mc_samples]
-            logging.info(f"Region {channel_name}: no sample flagged `Data: True`, using the Asimov expectation (sum of {observed_sample_names}) as the observation")
+            logging.info(
+                f"Region {channel_name}: no sample flagged `Data: True`, using the Asimov expectation (sum of {observed_sample_names}) as the observation"
+            )
 
         observed_data = np.zeros(len(region_binning) - 1)
         for sample_name in observed_sample_names:
@@ -320,16 +399,22 @@ class WorkspaceBuilder:
 
         if type_of_fit == "unbinned":
             trained_models_list = self.config_dict.get("TrainedModels", None)
-            idx_region          = self.config.get_index_unbinned_regions(channel_name)
+            idx_region = self.config.get_index_unbinned_regions(channel_name)
 
-            logging.info(f"Unbinned region {channel_name} has trained models for samples {[m['Name'] for m in trained_models_list[idx_region]['Models']]}")
+            logging.info(
+                f"Unbinned region {channel_name} has trained models for samples {[m['Name'] for m in trained_models_list[idx_region]['Models']]}"
+            )
 
             ratio_dict = {
                 model["Name"]: model.get("Nominal", {}).get("Ratios")
                 for model in trained_models_list[idx_region].get("Models", [])
             }
-            observation.update({"ratios": ratio_dict,
-                                "weights": trained_models_list[idx_region].get("Weights")})
+            observation.update(
+                {
+                    "ratios": ratio_dict,
+                    "weights": trained_models_list[idx_region].get("Weights"),
+                }
+            )
 
         return channel, observation
 
@@ -343,7 +428,9 @@ class WorkspaceBuilder:
         list of dict
             Each dict represents one channel with keys ``"name"``, ``"type"`` (``"binned"``/``"unbinned"``) and ``"samples"``. The sample flagged ``Data: True`` is not part of the model and is handled by :meth:`observations`.
         """
-        return [self._region_payload(region)[0] for region in self.config_dict["Regions"]]
+        return [
+            self._region_payload(region)[0] for region in self.config_dict["Regions"]
+        ]
 
     def observations(self) -> List[Dict[str, Any]]:
         """Build the ``"observations"`` list for the workspace.
@@ -360,7 +447,9 @@ class WorkspaceBuilder:
         NotImplementedError
             If more than one sample is flagged ``Data: True``.
         """
-        return [self._region_payload(region)[1] for region in self.config_dict["Regions"]]
+        return [
+            self._region_payload(region)[1] for region in self.config_dict["Regions"]
+        ]
 
     def measurements(self) -> List[Dict[str, Any]]:
         """Build the ``"measurements"`` list for the workspace.
@@ -374,7 +463,7 @@ class WorkspaceBuilder:
         """
         measurements = []
         measurement = {}
-        measurement.update({"name": self.config_dict["General"]["Measurement"]['Name']})
+        measurement.update({"name": self.config_dict["General"]["Measurement"]["Name"]})
         config_dict = {}
 
         # get the norm factor initial values / bounds / constant setting
@@ -403,18 +492,20 @@ class WorkspaceBuilder:
             if bounds is not None:
                 parameter.update({"bounds": [bounds]})
             parameters_list.append(parameter)
-        
-        if self.ParametersToFit:
-            parameters_list = [p for p in parameters_list if p["name"] in self.ParametersToFit]
 
-                
+        if self.ParametersToFit:
+            parameters_list = [
+                p for p in parameters_list if p["name"] in self.ParametersToFit
+            ]
+
         parameters = {"parameters": parameters_list}
         config_dict.update(parameters)
-        config_dict.update({"poi": self.config_dict["General"]["Measurement"].get("POI", "")})
+        config_dict.update(
+            {"poi": self.config_dict["General"]["Measurement"].get("POI", "")}
+        )
         measurement.update({"config": config_dict})
         measurements.append(measurement)
         return measurements
-
 
     def build(self) -> Dict[str, Any]:
         """Construct the full workspace dictionary.

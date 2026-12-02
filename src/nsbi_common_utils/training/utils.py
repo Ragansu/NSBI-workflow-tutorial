@@ -1,14 +1,17 @@
-#import libraries
+# import libraries
 import os, importlib, sys, shutil
 import numpy as np
 import pandas as pd
-pd.options.mode.chained_assignment = None 
+
+pd.options.mode.chained_assignment = None
 import math
-import pickle 
+import pickle
 
 import warnings
+
 try:
     from sklearn.exceptions import InconsistentVersionWarning
+
     warnings.filterwarnings("ignore", category=InconsistentVersionWarning)
 except (ImportError, AssertionError, TypeError):
     pass
@@ -16,6 +19,7 @@ except (ImportError, AssertionError, TypeError):
 import tempfile
 
 import torch
+
 torch.set_float32_matmul_precision("medium")
 import torch.nn as nn
 import pytorch_lightning as pl
@@ -32,13 +36,16 @@ from joblib import dump, load
 
 import onnx
 from joblib import load
- 
-def save_model(lightning_model, 
-               input_sample,
-               path_to_save_model: Union[str, Path], 
-               scaler_instance, 
-               path_to_save_scaler: Union[str, Path],
-               softmax_output: bool = False) -> None:
+
+
+def save_model(
+    lightning_model,
+    input_sample,
+    path_to_save_model: Union[str, Path],
+    scaler_instance,
+    path_to_save_scaler: Union[str, Path],
+    softmax_output: bool = False,
+) -> None:
     """
     Export a trained PyTorch Lightning model to ONNX format and save the feature scaler to disk.
 
@@ -74,38 +81,37 @@ def save_model(lightning_model,
         def __init__(self, model):
             super().__init__()
             self.model = model
-        
+
         def forward(self, x):
             # Get logits from the model
             x = self.model.mlp(x)
             logits = self.model.out(x)
             # Apply softmax output
             return F.softmax(logits, dim=1)
-        
+
     if softmax_output:
         lightning_model_export = ModelWithSoftmax(lightning_model)
         print("Exporting ONNX model with softmax output (probabilities)")
     else:
         lightning_model_export = lightning_model
-    
+
     torch.onnx.export(
         lightning_model_export,
         input_sample,
         str(path_to_save_model),
         export_params=True,
         opset_version=17,
-        input_names=['features'], 
-        output_names=['output'],   
-        dynamic_axes={
-            'features': {0: 'batch_size'},
-            'output': {0: 'batch_size'}
-        }
+        input_names=["features"],
+        output_names=["output"],
+        dynamic_axes={"features": {0: "batch_size"}, "output": {0: "batch_size"}},
     )
-    
+
     dump(scaler_instance, str(path_to_save_scaler), compress=True)
 
-def load_trained_model(path_to_saved_model: Union[Path, str], 
-                        path_to_saved_scaler: Union[Path, str]):
+
+def load_trained_model(
+    path_to_saved_model: Union[Path, str], path_to_saved_scaler: Union[Path, str]
+):
     """
     Load a previously saved ONNX model and its associated feature scaler.
 
@@ -130,12 +136,13 @@ def load_trained_model(path_to_saved_model: Union[Path, str],
     * The returned ``model`` is an ``onnx.ModelProto``, not an ``onnxruntime.InferenceSession``. The session is created lazily inside :func:`predict_with_onnx` to avoid holding GPU/CPU resources when the model is not actively being used.
     """
     # Load scaler
-    scaler          = load(str(path_to_saved_scaler))
+    scaler = load(str(path_to_saved_scaler))
 
     # Load ONNX model
-    model           = onnx.load(str(path_to_saved_model))
+    model = onnx.load(str(path_to_saved_model))
 
     return scaler, model
+
 
 def predict_with_model(data, scaler, model, calibration_model=None, use_log_loss=False):
     """
@@ -196,11 +203,10 @@ def predict_with_model(data, scaler, model, calibration_model=None, use_log_loss
 
     return pred_ratio
 
-def predict_with_onnx(dataset, 
-                    scaler, 
-                    model, 
-                    batch_size = 10_000,
-                    softmax_output: bool = False):
+
+def predict_with_onnx(
+    dataset, scaler, model, batch_size=10_000, softmax_output: bool = False
+):
     """
     Run batched ONNX inference on a dataset.
 
@@ -248,32 +254,34 @@ def predict_with_onnx(dataset,
     sess_opts.inter_op_num_threads = 1
 
     if isinstance(model, onnx.ModelProto):
-        model = rt.InferenceSession(model.SerializeToString(), 
-                                    sess_options = sess_opts,
-                                    providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-    
+        model = rt.InferenceSession(
+            model.SerializeToString(),
+            sess_options=sess_opts,
+            providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+        )
+
     elif isinstance(model, rt.InferenceSession):
         model = model
     else:
         raise TypeError(f"Unsupported model type: {type(model)}")
 
-    scaled_dataset  = scaler.transform(dataset)
-    n_samples       = len(scaled_dataset)
-    
-    input_name      = model.get_inputs()[0].name
-    output_name     = model.get_outputs()[0].name
-    
-    first_batch     = scaled_dataset[:min(batch_size, n_samples)]
-    first_pred      = model.run([output_name], {input_name: first_batch})[0]
-    
+    scaled_dataset = scaler.transform(dataset)
+    n_samples = len(scaled_dataset)
+
+    input_name = model.get_inputs()[0].name
+    output_name = model.get_outputs()[0].name
+
+    first_batch = scaled_dataset[: min(batch_size, n_samples)]
+    first_pred = model.run([output_name], {input_name: first_batch})[0]
+
     if len(first_pred.shape) > 1:
         output_shape = (n_samples, first_pred.shape[1])
     else:
         output_shape = (n_samples,)
-    
+
     preds = np.empty(output_shape, dtype=np.float32)
-    preds[:len(first_batch)] = first_pred
-    
+    preds[: len(first_batch)] = first_pred
+
     # Process remaining batches
     for i in range(batch_size, n_samples, batch_size):
         end_idx = min(i + batch_size, n_samples)
@@ -281,9 +289,12 @@ def predict_with_onnx(dataset,
         preds[i:end_idx] = model.run([output_name], {input_name: batch})[0]
 
     if not softmax_output:
-        preds = preds.reshape(preds.shape[0],)
-    
+        preds = preds.reshape(
+            preds.shape[0],
+        )
+
     return preds
+
 
 def convert_torch_to_onnx(lightning_model, input_dim, opset=17):
     """
@@ -324,11 +335,8 @@ def convert_torch_to_onnx(lightning_model, input_dim, opset=17):
         onnx_path,
         input_names=["input"],
         output_names=["output"],
-        dynamic_axes={
-            "input": {0: "batch"},
-            "output": {0: "batch"}
-        },
-        opset_version=opset
+        dynamic_axes={"input": {0: "batch"}, "output": {0: "batch"}},
+        opset_version=opset,
     )
 
     return onnx.load(onnx_path)
@@ -364,7 +372,8 @@ def convert_logLR_to_score(logLR):
     * To recover the density ratio from the score, use
       :func:`convert_score_to_ratio`.
     """
-    return 1.0/(1.0+np.exp(-logLR))
+    return 1.0 / (1.0 + np.exp(-logLR))
+
 
 def convert_score_to_ratio(score):
     """
@@ -390,4 +399,3 @@ def convert_score_to_ratio(score):
         Density ratio values :math:`p_A / p_B`, unbounded above.
     """
     return score / (1.0 - score)
-

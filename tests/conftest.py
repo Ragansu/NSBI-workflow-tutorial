@@ -10,7 +10,6 @@ import tempfile
 import uproot
 import shutil
 
-
 CONFIG_DIR = pathlib.Path(__file__).parent
 from nsbi_common_utils.inference import inference
 
@@ -244,12 +243,14 @@ def sample_dataset():
     """Generates a mock pandas DataFrame simulating high-energy physics event features."""
     np.random.seed(42)
     n_events = 200
-    return pd.DataFrame({
-        "m_vis": np.random.normal(90.0, 15.0, n_events),
-        "pt_1": np.random.exponential(35.0, n_events),
-        "eta_1": np.random.uniform(-2.5, 2.5, n_events),
-        "fold_index": np.random.choice([0, 1], size=n_events),
-    })
+    return pd.DataFrame(
+        {
+            "m_vis": np.random.normal(90.0, 15.0, n_events),
+            "pt_1": np.random.exponential(35.0, n_events),
+            "eta_1": np.random.uniform(-2.5, 2.5, n_events),
+            "fold_index": np.random.choice([0, 1], size=n_events),
+        }
+    )
 
 
 @pytest.fixture
@@ -266,7 +267,7 @@ def temp_dirs():
     """Provides temporary directories for figures and models, cleaning up after tests."""
     fig_dir = tempfile.mkdtemp(prefix="test_figs_")
     model_dir = tempfile.mkdtemp(prefix="test_models_")
-    
+
     yield fig_dir, model_dir
 
     for d in [fig_dir, model_dir]:
@@ -281,17 +282,22 @@ def mock_nsbi_utils(monkeypatch):
     file loads, or PyTorch Lightning training during unit tests.
     """
     mock_utils = MagicMock()
-    
+
     # Mock load_trained_model to return a dummy scaler and dummy model
     mock_scaler = MagicMock()
     mock_scaler.transform.side_effect = lambda df: df.values
     mock_model = MagicMock()
-    
-    mock_utils.training.utils.load_trained_model.return_value = (mock_scaler, mock_model)
+
+    mock_utils.training.utils.load_trained_model.return_value = (
+        mock_scaler,
+        mock_model,
+    )
     mock_utils.training.utils.save_model.return_value = None
-    
+
     # Mock predict_with_model to return a predictable numpy array of ratios
-    def dummy_predict(dataset, scaler, model, calibration_model=None, use_log_loss=False):
+    def dummy_predict(
+        dataset, scaler, model, calibration_model=None, use_log_loss=False
+    ):
         return np.ones(len(dataset), dtype=np.float32) * 1.5
 
     mock_utils.training.utils.predict_with_model.side_effect = dummy_predict
@@ -306,5 +312,5 @@ def mock_nsbi_utils(monkeypatch):
     # Apply monkeypatching
     monkeypatch.setattr("nsbi_common_utils.training.utils", mock_utils.training.utils)
     monkeypatch.setattr("nsbi_common_utils.plotting", mock_utils.plotting)
-    
+
     return mock_utils

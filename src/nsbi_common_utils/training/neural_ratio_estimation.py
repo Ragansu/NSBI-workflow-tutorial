@@ -1,19 +1,23 @@
-#import libraries
+# import libraries
 import os, importlib, sys, shutil, gc
 import numpy as np
 import pandas as pd
-pd.options.mode.chained_assignment = None 
+
+pd.options.mode.chained_assignment = None
 import math
-import pickle 
+import pickle
 
 import warnings
+
 try:
     from sklearn.exceptions import InconsistentVersionWarning
+
     warnings.filterwarnings("ignore", category=InconsistentVersionWarning)
 except (ImportError, TypeError, AssertionError):
     pass
 
 import torch
+
 torch.set_float32_matmul_precision("medium")
 import torch.nn as nn
 import pytorch_lightning as pl
@@ -21,7 +25,11 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset
 from torch.utils.data import DataLoader
 from pytorch_lightning import Trainer
-from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
+from pytorch_lightning.callbacks import (
+    EarlyStopping,
+    LearningRateMonitor,
+    ModelCheckpoint,
+)
 from torch.utils.data import Subset
 
 import nsbi_common_utils
@@ -30,18 +38,31 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler, MinMaxScaler, PowerTransformer
 from sklearn.compose import ColumnTransformer
 
-from nsbi_common_utils.calibration import HistogramCalibrator, IsotonicCalibrator, PlattScalingCalibrator
-from nsbi_common_utils.plotting import plot_loss, plot_all_features, plot_all_features, plot_reweighted, plot_calibration_curve, plot_calibration_curve_ratio, plot_overfit_side_by_side
+from nsbi_common_utils.calibration import (
+    HistogramCalibrator,
+    IsotonicCalibrator,
+    PlattScalingCalibrator,
+)
+from nsbi_common_utils.plotting import (
+    plot_loss,
+    plot_all_features,
+    plot_all_features,
+    plot_reweighted,
+    plot_calibration_curve,
+    plot_calibration_curve_ratio,
+    plot_overfit_side_by_side,
+)
 
 import logging
+
 _LOG_LEVELS = {
-    0: logging.WARNING,  
-    1: logging.INFO,    
-    2: logging.DEBUG,   
+    0: logging.WARNING,
+    1: logging.INFO,
+    2: logging.DEBUG,
 }
 
 logger = logging.getLogger("Training Logs")
-logger.propagate = True  
+logger.propagate = True
 
 
 def configure_logging(verbose_level: int = 1):
@@ -61,23 +82,27 @@ def configure_logging(verbose_level: int = 1):
         h.setFormatter(fmt)
         logger.addHandler(h)
 
-        
+
 class density_ratio_trainer:
-    '''
+    """
     A class for training the density ratio neural networks for SBI analysis
-    '''
-    def __init__(self, dataset, 
-                      weights, 
-                      training_labels, 
-                      features, 
-                      features_scaling, 
-                      sample_name, 
-                      output_name, 
-                      path_to_figures='',
-                      path_to_models='', 
-                      use_log_loss=False, 
-                      split_using_fold=False,
-                      delete_existing_models=False):
+    """
+
+    def __init__(
+        self,
+        dataset,
+        weights,
+        training_labels,
+        features,
+        features_scaling,
+        sample_name,
+        output_name,
+        path_to_figures="",
+        path_to_models="",
+        use_log_loss=False,
+        split_using_fold=False,
+        delete_existing_models=False,
+    ):
         """
         Initialise the density ratio trainer.
 
@@ -142,40 +167,43 @@ class density_ratio_trainer:
         if delete_existing_models:
             if os.path.exists(path_to_figures):
                 shutil.rmtree(path_to_figures)
-            
+
             if os.path.exists(path_to_models):
                 shutil.rmtree(path_to_models)
 
         if not os.path.exists(path_to_figures):
-                os.makedirs(path_to_figures)
-        
+            os.makedirs(path_to_figures)
+
         self.path_to_models = path_to_models
         if not os.path.exists(path_to_models):
-                os.makedirs(path_to_models)
+            os.makedirs(path_to_models)
 
-    def train(self, hidden_layers, 
-                    neurons, 
-                    number_of_epochs, 
-                    batch_size,
-                    learning_rate, 
-                    scalerType, 
-                    calibration=False,
-                    type_of_calibration="isotonic", 
-                    num_bins_cal = 40, 
-                    callback = True, 
-                    callback_patience=30, 
-                    callback_factor=0.01,
-                    activation='swish', 
-                    verbose=2, 
-                    rnd_seed=None,
-                    ensemble_index=None, 
-                    validation_split=0.1, 
-                    holdout_split=0.3, 
-                    plot_scaled_features=False, 
-                    load_trained_models = False,
-                    recalibrate_output=False,
-                    num_workers=0,
-                    use_best_checkpoint_model=True):
+    def train(
+        self,
+        hidden_layers,
+        neurons,
+        number_of_epochs,
+        batch_size,
+        learning_rate,
+        scalerType,
+        calibration=False,
+        type_of_calibration="isotonic",
+        num_bins_cal=40,
+        callback=True,
+        callback_patience=30,
+        callback_factor=0.01,
+        activation="swish",
+        verbose=2,
+        rnd_seed=None,
+        ensemble_index=None,
+        validation_split=0.1,
+        holdout_split=0.3,
+        plot_scaled_features=False,
+        load_trained_models=False,
+        recalibrate_output=False,
+        num_workers=0,
+        use_best_checkpoint_model=True,
+    ):
         """
         Train a density-ratio neural network.
 
@@ -266,27 +294,44 @@ class density_ratio_trainer:
         * A loss-vs-epoch plot is automatically saved to ``path_to_figures`` after each successful training run.
         """
         self.calibration = calibration
-        self.calibration_switch = False # Set the switch to false for first evaluation for calibration
+        self.calibration_switch = (
+            False  # Set the switch to false for first evaluation for calibration
+        )
 
         if rnd_seed is None:
-            rnd_seed = np.random.randint(0, 2**32 -1, size=None)
+            rnd_seed = np.random.randint(0, 2**32 - 1, size=None)
 
         configure_logging(verbose)
         self.verbose = verbose
 
         if ensemble_index is None:
-            ensemble_index_label = ''
+            ensemble_index_label = ""
         else:
-            ensemble_index_label=str(ensemble_index)
+            ensemble_index_label = str(ensemble_index)
 
         if load_trained_models:
-            path_to_saved_scaler = f"{self.path_to_models}model_scaler{ensemble_index_label}.bin"
-            path_to_saved_model  = f"{self.path_to_models}model{ensemble_index_label}.onnx"
-            path_to_saved_state  = f"{self.path_to_models}num_events_random_state_train_holdout_split{ensemble_index_label}.npy"
+            path_to_saved_scaler = (
+                f"{self.path_to_models}model_scaler{ensemble_index_label}.bin"
+            )
+            path_to_saved_model = (
+                f"{self.path_to_models}model{ensemble_index_label}.onnx"
+            )
+            path_to_saved_state = f"{self.path_to_models}num_events_random_state_train_holdout_split{ensemble_index_label}.npy"
 
-            missing = [p for p in [path_to_saved_scaler, path_to_saved_model, path_to_saved_state] if not os.path.exists(p)]
+            missing = [
+                p
+                for p in [
+                    path_to_saved_scaler,
+                    path_to_saved_model,
+                    path_to_saved_state,
+                ]
+                if not os.path.exists(p)
+            ]
             if missing:
-                logger.warning(f"load_trained_models=True but the following files were not found, retraining:\n" + "\n".join(missing))
+                logger.warning(
+                    f"load_trained_models=True but the following files were not found, retraining:\n"
+                    + "\n".join(missing)
+                )
                 load_trained_models = False
 
         if load_trained_models:
@@ -296,7 +341,6 @@ class density_ratio_trainer:
             # Get the number of holdout events from the holdout_split fraction
             holdout_num = math.floor(self.dataset.shape[0] * holdout_split)
 
-        
         # HyperParameters for the NN training
         validation_split = validation_split
         self.batch_size = batch_size
@@ -304,44 +348,79 @@ class density_ratio_trainer:
         idx_incl = np.arange(len(self.weights))
 
         # Get the indicies
-        self.train_idx, self.holdout_idx = train_test_split(idx_incl, 
-                                                                test_size=holdout_num, 
-                                                                random_state=rnd_seed,                                                        
-                                                                stratify=self.training_labels)
+        self.train_idx, self.holdout_idx = train_test_split(
+            idx_incl,
+            test_size=holdout_num,
+            random_state=rnd_seed,
+            stratify=self.training_labels,
+        )
 
-        self.dataset_training   = self.dataset.iloc[self.train_idx].copy()
-        self.dataset_holdout   = self.dataset.iloc[self.holdout_idx].copy()
+        self.dataset_training = self.dataset.iloc[self.train_idx].copy()
+        self.dataset_holdout = self.dataset.iloc[self.holdout_idx].copy()
 
         # split the original dataset into training and holdout
-        label_train, label_holdout = self.training_labels[self.train_idx].copy(), self.training_labels[self.holdout_idx].copy()
-        weight_train, weight_holdout = self.weights[self.train_idx].copy(), self.weights[self.holdout_idx].copy()
+        label_train, label_holdout = (
+            self.training_labels[self.train_idx].copy(),
+            self.training_labels[self.holdout_idx].copy(),
+        )
+        weight_train, weight_holdout = (
+            self.weights[self.train_idx].copy(),
+            self.weights[self.holdout_idx].copy(),
+        )
 
         # dataset to be used for training
-        data_train, data_holdout = self.dataset_training[self.features].copy(), self.dataset_holdout[self.features].copy()
+        data_train, data_holdout = (
+            self.dataset_training[self.features].copy(),
+            self.dataset_holdout[self.features].copy(),
+        )
 
         # Load pre-trained models and scaling
         if load_trained_models:
 
             logger.info(f"Reading saved models from {self.path_to_models}")
-            self.scaler, self.model_NN = nsbi_common_utils.training.utils.load_trained_model(path_to_saved_model, path_to_saved_scaler)
-            
-            scaled_data_train = self.scaler.transform(data_train)    
+            self.scaler, self.model_NN = (
+                nsbi_common_utils.training.utils.load_trained_model(
+                    path_to_saved_model, path_to_saved_scaler
+                )
+            )
+
+            scaled_data_train = self.scaler.transform(data_train)
             scaled_data_train = pd.DataFrame(scaled_data_train, columns=self.features)
 
         # Else setup a new scaler
         else:
 
-            if (scalerType == 'MinMax'):
-                self.scaler = ColumnTransformer([("scaler",MinMaxScaler(feature_range=(-1.5,1.5)), self.features_scaling)],remainder='passthrough')
-                
-            if (scalerType == 'StandardScaler'):
-                self.scaler = ColumnTransformer([("scaler",StandardScaler(), self.features_scaling)],remainder='passthrough')
-                
-            if (scalerType == 'PowerTransform_Yeo'):
-                self.scaler = ColumnTransformer([("scaler",PowerTransformer(method='yeo-johnson', standardize=True), self.features_scaling)],remainder='passthrough')
+            if scalerType == "MinMax":
+                self.scaler = ColumnTransformer(
+                    [
+                        (
+                            "scaler",
+                            MinMaxScaler(feature_range=(-1.5, 1.5)),
+                            self.features_scaling,
+                        )
+                    ],
+                    remainder="passthrough",
+                )
 
+            if scalerType == "StandardScaler":
+                self.scaler = ColumnTransformer(
+                    [("scaler", StandardScaler(), self.features_scaling)],
+                    remainder="passthrough",
+                )
 
-            scaled_data_train = self.scaler.fit_transform(data_train)    
+            if scalerType == "PowerTransform_Yeo":
+                self.scaler = ColumnTransformer(
+                    [
+                        (
+                            "scaler",
+                            PowerTransformer(method="yeo-johnson", standardize=True),
+                            self.features_scaling,
+                        )
+                    ],
+                    remainder="passthrough",
+                )
+
+            scaled_data_train = self.scaler.fit_transform(data_train)
             scaled_data_train = pd.DataFrame(scaled_data_train, columns=self.features)
 
         if plot_scaled_features:
@@ -351,35 +430,43 @@ class density_ratio_trainer:
         if not load_trained_models:
 
             # Check if the datasets are normalized
-            logger.info(f"Sum of weights of class 0: {np.sum(weight_train[label_train==0])}")
-            logger.info(f"Sum of weights of class 1: {np.sum(weight_train[label_train==1])}")
-    
+            logger.info(
+                f"Sum of weights of class 0: {np.sum(weight_train[label_train==0])}"
+            )
+            logger.info(
+                f"Sum of weights of class 1: {np.sum(weight_train[label_train==1])}"
+            )
+
             logger.info(f"Using {activation} activation function")
 
             train_ds = nsbi_common_utils.lightning_tools.WeightedTensorDataset(
-                scaled_data_train.values,
-                label_train,
-                weight_train
+                scaled_data_train.values, label_train, weight_train
             )
 
             val_size = int(len(train_ds) * validation_split)
             train_size = len(train_ds) - val_size
 
-            train_ds, val_ds = torch.utils.data.random_split(train_ds, [train_size, val_size])
+            train_ds, val_ds = torch.utils.data.random_split(
+                train_ds, [train_size, val_size]
+            )
 
-            train_loader = DataLoader(train_ds, 
-                                        batch_size=batch_size, 
-                                        shuffle=True,
-                                        num_workers=num_workers,  
-                                        pin_memory=True,  
-                                        persistent_workers=False)
-            
-            val_loader   = DataLoader(val_ds, 
-                                      batch_size=batch_size, 
-                                      shuffle=False,
-                                        num_workers=num_workers,  
-                                        pin_memory=True,  
-                                        persistent_workers=False)
+            train_loader = DataLoader(
+                train_ds,
+                batch_size=batch_size,
+                shuffle=True,
+                num_workers=num_workers,
+                pin_memory=True,
+                persistent_workers=False,
+            )
+
+            val_loader = DataLoader(
+                val_ds,
+                batch_size=batch_size,
+                shuffle=False,
+                num_workers=num_workers,
+                pin_memory=True,
+                persistent_workers=False,
+            )
 
             logger.info(f"Setting log loss to {self.use_log_loss}")
             # Example use of training API
@@ -391,19 +478,20 @@ class density_ratio_trainer:
                 use_log_loss=self.use_log_loss,
                 activation=activation,
                 callback_factor=callback_factor,
-                callback_patience=callback_patience
+                callback_patience=callback_patience,
             )
 
             loss_history = nsbi_common_utils.lightning_tools.LossHistory()
 
             checkpoint_callback = ModelCheckpoint(
-                                                    monitor="val_loss",          
-                                                    dirpath="checkpoints/",      
-                                                    filename="best-{epoch:03d}-{val_loss:.6f}"+f"_{self.sample_name[0]}vs{self.sample_name[1]}",
-                                                    save_top_k=1,                
-                                                    mode="min",                  
-                                                    save_last=False,             
-                                                )
+                monitor="val_loss",
+                dirpath="checkpoints/",
+                filename="best-{epoch:03d}-{val_loss:.6f}"
+                + f"_{self.sample_name[0]}vs{self.sample_name[1]}",
+                save_top_k=1,
+                mode="min",
+                save_last=False,
+            )
 
             if callback:
                 trainer = Trainer(
@@ -415,7 +503,7 @@ class density_ratio_trainer:
                         LearningRateMonitor(),
                         checkpoint_callback,
                         loss_history,
-                        nsbi_common_utils.lightning_tools.PrintEpochMetrics()
+                        nsbi_common_utils.lightning_tools.PrintEpochMetrics(),
                     ],
                     logger=True,
                     enable_checkpointing=True,
@@ -429,7 +517,7 @@ class density_ratio_trainer:
                     callbacks=[loss_history, checkpoint_callback],
                     logger=True,
                     enable_checkpointing=False,
-                    enable_progress_bar=False
+                    enable_progress_bar=False,
                 )
 
             trainer.fit(model, train_loader, val_loader)
@@ -444,79 +532,105 @@ class density_ratio_trainer:
             torch.cuda.empty_cache()
 
             best_model = nsbi_common_utils.lightning_tools.DensityRatioLightning.load_from_checkpoint(
-                checkpoint_callback.best_model_path,
-                map_location=device
-                )
+                checkpoint_callback.best_model_path, map_location=device
+            )
 
             if use_best_checkpoint_model:
                 self.model_NN = best_model
             else:
                 self.model_NN = model
-        
-            logger.info("Finished Training")
-                
-            path_to_saved_scaler        = f"{self.path_to_models}model_scaler{ensemble_index_label}.bin"
-            path_to_saved_model         = f"{self.path_to_models}model{ensemble_index_label}.onnx"
 
-            nsbi_common_utils.training.utils.save_model(self.model_NN, 
-                        torch.randn((1, len(self.features))), 
-                        path_to_saved_model,
-                        self.scaler, 
-                        path_to_saved_scaler,
-                        softmax_output = False)
-            
+            logger.info("Finished Training")
+
+            path_to_saved_scaler = (
+                f"{self.path_to_models}model_scaler{ensemble_index_label}.bin"
+            )
+            path_to_saved_model = (
+                f"{self.path_to_models}model{ensemble_index_label}.onnx"
+            )
+
+            nsbi_common_utils.training.utils.save_model(
+                self.model_NN,
+                torch.randn((1, len(self.features))),
+                path_to_saved_model,
+                self.scaler,
+                path_to_saved_scaler,
+                softmax_output=False,
+            )
+
             # Reassign the model to be in ONNX format
-            self.scaler, self.model_NN = nsbi_common_utils.training.utils.load_trained_model(path_to_saved_model, 
-                                                                                            path_to_saved_scaler)
+            self.scaler, self.model_NN = (
+                nsbi_common_utils.training.utils.load_trained_model(
+                    path_to_saved_model, path_to_saved_scaler
+                )
+            )
 
             # Save metadata
-            np.save(f"{self.path_to_models}num_events_random_state_train_holdout_split{ensemble_index_label}.npy", 
-                    np.array([holdout_num, rnd_seed]))
-    
+            np.save(
+                f"{self.path_to_models}num_events_random_state_train_holdout_split{ensemble_index_label}.npy",
+                np.array([holdout_num, rnd_seed]),
+            )
+
             plot_loss(loss_history, path_to_figures=self.path_to_figures)
 
-        
         # Do a first prediction without calibration layers
-        train_data_ratio = nsbi_common_utils.training.utils.predict_with_model(self.dataset_training[self.features],
-                                                                        scaler = self.scaler,
-                                                                        model = self.model_NN,
-                                                                        calibration_model = None,
-                                                                        use_log_loss = self.use_log_loss)
+        train_data_ratio = nsbi_common_utils.training.utils.predict_with_model(
+            self.dataset_training[self.features],
+            scaler=self.scaler,
+            model=self.model_NN,
+            calibration_model=None,
+            use_log_loss=self.use_log_loss,
+        )
 
         gc.collect()
         torch.cuda.empty_cache()
 
-        calibration_method = 'direct'
+        calibration_method = "direct"
 
         if self.calibration:
 
             self.calibration_switch = True
-            path_to_calibrated_object = f"{self.path_to_models}model_calibrated_hist{ensemble_index_label}.obj"
+            path_to_calibrated_object = (
+                f"{self.path_to_models}model_calibrated_hist{ensemble_index_label}.obj"
+            )
 
             if type_of_calibration == "histogram":
-                calibration_data_num = train_data_ratio[label_train==1]
-                calibration_data_den = train_data_ratio[label_train==0]
+                calibration_data_num = train_data_ratio[label_train == 1]
+                calibration_data_den = train_data_ratio[label_train == 0]
 
-                w_num = weight_train[label_train==1]
-                w_den = weight_train[label_train==0]
+                w_num = weight_train[label_train == 1]
+                w_den = weight_train[label_train == 0]
 
             if not load_trained_models:
 
                 if type_of_calibration == "histogram":
 
-                    self.histogram_calibrator =  HistogramCalibrator(calibration_data_num, calibration_data_den, w_num, w_den,
-                                                                    nbins=num_bins_cal, method=calibration_method, mode='dynamic')
+                    self.histogram_calibrator = HistogramCalibrator(
+                        calibration_data_num,
+                        calibration_data_den,
+                        w_num,
+                        w_den,
+                        nbins=num_bins_cal,
+                        method=calibration_method,
+                        mode="dynamic",
+                    )
 
                 elif type_of_calibration == "isotonic":
-                    self.histogram_calibrator =  IsotonicCalibrator(train_data_ratio, label_train, weight_train)
+                    self.histogram_calibrator = IsotonicCalibrator(
+                        train_data_ratio, label_train, weight_train
+                    )
 
                 elif type_of_calibration == "platt":
-                    self.histogram_calibrator =  PlattScalingCalibrator(train_data_ratio, label_train, weight_train)
+                    self.histogram_calibrator = PlattScalingCalibrator(
+                        train_data_ratio, label_train, weight_train
+                    )
 
                 else:
-                    raise Exception(f"Type of calibration not recognized - choose between isotonic, histogram, or platt")
+                    raise Exception(
+                        f"Type of calibration not recognized - choose between isotonic, histogram, or platt"
+                    )
 
-                file_calib = open(path_to_calibrated_object, 'wb')
+                file_calib = open(path_to_calibrated_object, "wb")
 
                 pickle.dump(self.histogram_calibrator, file_calib)
 
@@ -526,171 +640,258 @@ class density_ratio_trainer:
                     logger.info(f"Calibrating the saved model with {num_bins_cal} bins")
 
                     if type_of_calibration == "histogram":
-                        self.histogram_calibrator =  HistogramCalibrator(calibration_data_num, calibration_data_den, w_num, w_den,
-                                                                    nbins=num_bins_cal, method=calibration_method, mode='dynamic')
+                        self.histogram_calibrator = HistogramCalibrator(
+                            calibration_data_num,
+                            calibration_data_den,
+                            w_num,
+                            w_den,
+                            nbins=num_bins_cal,
+                            method=calibration_method,
+                            mode="dynamic",
+                        )
                     elif type_of_calibration == "isotonic":
-                        self.histogram_calibrator =  IsotonicCalibrator(train_data_ratio, label_train, weight_train)
+                        self.histogram_calibrator = IsotonicCalibrator(
+                            train_data_ratio, label_train, weight_train
+                        )
 
                     elif type_of_calibration == "platt":
-                        self.histogram_calibrator =  PlattScalingCalibrator(train_data_ratio, label_train, weight_train)
+                        self.histogram_calibrator = PlattScalingCalibrator(
+                            train_data_ratio, label_train, weight_train
+                        )
 
                     else:
-                        raise Exception(f"Type of calibration not recognized - choose between isotonic, histogram, or platt")
+                        raise Exception(
+                            f"Type of calibration not recognized - choose between isotonic, histogram, or platt"
+                        )
 
-                    file_calib = open(path_to_calibrated_object, 'wb')
+                    file_calib = open(path_to_calibrated_object, "wb")
 
                     pickle.dump(self.histogram_calibrator, file_calib)
                 else:
 
-                    file_calib = open(path_to_calibrated_object, 'rb')
+                    file_calib = open(path_to_calibrated_object, "rb")
                     self.histogram_calibrator = pickle.load(file_calib)
-                    logger.info(f"calibrator object loaded = {self.histogram_calibrator}")
+                    logger.info(
+                        f"calibrator object loaded = {self.histogram_calibrator}"
+                    )
 
-            self.full_data_ratio = nsbi_common_utils.training.utils.predict_with_model(self.dataset[self.features],
-                                                                                scaler = self.scaler,
-                                                                                model = self.model_NN,
-                                                                                calibration_model = self.histogram_calibrator,
-                                                                                use_log_loss = self.use_log_loss)
+            self.full_data_ratio = nsbi_common_utils.training.utils.predict_with_model(
+                self.dataset[self.features],
+                scaler=self.scaler,
+                model=self.model_NN,
+                calibration_model=self.histogram_calibrator,
+                use_log_loss=self.use_log_loss,
+            )
 
         # Else, continue evaluating using the base model
         else:
             self.histogram_calibrator = None
-            self.full_data_ratio = nsbi_common_utils.training.utils.predict_with_model(self.dataset[self.features],
-                                                                                    scaler = self.scaler,
-                                                                                    model = self.model_NN,
-                                                                                    calibration_model = None,
-                                                                                    use_log_loss = self.use_log_loss)
-
+            self.full_data_ratio = nsbi_common_utils.training.utils.predict_with_model(
+                self.dataset[self.features],
+                scaler=self.scaler,
+                model=self.model_NN,
+                calibration_model=None,
+                use_log_loss=self.use_log_loss,
+            )
 
         # TRAINING inputs
-        self.ratio_den_training     = self.full_data_ratio[self.train_idx][self.training_labels[self.train_idx]==0]
-        self.weight_den_training    = self.weights[self.train_idx][self.training_labels[self.train_idx]==0]
-        self.ratio_num_training     = self.full_data_ratio[self.train_idx][self.training_labels[self.train_idx]==1]
-        self.weight_num_training    = self.weights[self.train_idx][self.training_labels[self.train_idx]==1]
+        self.ratio_den_training = self.full_data_ratio[self.train_idx][
+            self.training_labels[self.train_idx] == 0
+        ]
+        self.weight_den_training = self.weights[self.train_idx][
+            self.training_labels[self.train_idx] == 0
+        ]
+        self.ratio_num_training = self.full_data_ratio[self.train_idx][
+            self.training_labels[self.train_idx] == 1
+        ]
+        self.weight_num_training = self.weights[self.train_idx][
+            self.training_labels[self.train_idx] == 1
+        ]
 
         # HOLDOUT inputs
-        self.ratio_den_holdout      = self.full_data_ratio[self.holdout_idx][self.training_labels[self.holdout_idx]==0]
-        self.weight_den_holdout     = self.weights[self.holdout_idx][self.training_labels[self.holdout_idx]==0]
-        self.ratio_num_holdout      = self.full_data_ratio[self.holdout_idx][self.training_labels[self.holdout_idx]==1]
-        self.weight_num_holdout     = self.weights[self.holdout_idx][self.training_labels[self.holdout_idx]==1]
+        self.ratio_den_holdout = self.full_data_ratio[self.holdout_idx][
+            self.training_labels[self.holdout_idx] == 0
+        ]
+        self.weight_den_holdout = self.weights[self.holdout_idx][
+            self.training_labels[self.holdout_idx] == 0
+        ]
+        self.ratio_num_holdout = self.full_data_ratio[self.holdout_idx][
+            self.training_labels[self.holdout_idx] == 1
+        ]
+        self.weight_num_holdout = self.weights[self.holdout_idx][
+            self.training_labels[self.holdout_idx] == 1
+        ]
 
         # Numerical-stability diagnostics. Predictions are ratios r = p_A/p_B in [0, inf): r=0 corresponds to a saturated score of 0, and a non-finite r corresponds to a saturated score of 1.
         min_max_values = [
-            (self.sample_name[1], "training", np.amin(self.ratio_den_training),
-                                              np.amax(self.ratio_den_training)),
-            (self.sample_name[0], "training", np.amin(self.ratio_num_training),
-                                              np.amax(self.ratio_num_training)),
-            (self.sample_name[1], "holdout", np.amin(self.ratio_den_holdout),
-                                              np.amax(self.ratio_den_holdout)),
-            (self.sample_name[0], "holdout", np.amin(self.ratio_num_holdout),
-                                              np.amax(self.ratio_num_holdout))
+            (
+                self.sample_name[1],
+                "training",
+                np.amin(self.ratio_den_training),
+                np.amax(self.ratio_den_training),
+            ),
+            (
+                self.sample_name[0],
+                "training",
+                np.amin(self.ratio_num_training),
+                np.amax(self.ratio_num_training),
+            ),
+            (
+                self.sample_name[1],
+                "holdout",
+                np.amin(self.ratio_den_holdout),
+                np.amax(self.ratio_den_holdout),
+            ),
+            (
+                self.sample_name[0],
+                "holdout",
+                np.amin(self.ratio_num_holdout),
+                np.amax(self.ratio_num_holdout),
+            ),
         ]
 
         for name, training_holdout_label, min_val, max_val in min_max_values:
 
             logger.info(f"{name} {training_holdout_label} data has min ratio {min_val}")
             logger.info(f"{name} {training_holdout_label} data has max ratio {max_val}")
-    
-    
-    def make_overfit_plots(self, ensemble_index=0):
-        '''
-        Plot predictions for training and holdout to test compatibility
-        '''
 
-        all_ratios = np.concatenate([self.ratio_den_training, self.ratio_den_holdout,
-                                     self.ratio_num_training, self.ratio_num_holdout])
+    def make_overfit_plots(self, ensemble_index=0):
+        """
+        Plot predictions for training and holdout to test compatibility
+        """
+
+        all_ratios = np.concatenate(
+            [
+                self.ratio_den_training,
+                self.ratio_den_holdout,
+                self.ratio_num_training,
+                self.ratio_num_holdout,
+            ]
+        )
         ratio_max = float(np.nanpercentile(all_ratios[np.isfinite(all_ratios)], 99.5))
 
         plot_overfit_side_by_side(
-            self.ratio_den_training, self.ratio_den_holdout,
-            self.weight_den_training, self.weight_den_holdout,
-            self.ratio_num_training, self.ratio_num_holdout,
-            self.weight_num_training, self.weight_num_holdout,
-            nbins=30, plotRange=[0.0, ratio_max], holdout_index=0,
-            labels=(f'{self.sample_name[1]}', f'{self.sample_name[0]}'),
-            path_to_figures=self.path_to_figures, ensemble_index = ensemble_index
+            self.ratio_den_training,
+            self.ratio_den_holdout,
+            self.weight_den_training,
+            self.weight_den_holdout,
+            self.ratio_num_training,
+            self.ratio_num_holdout,
+            self.weight_num_training,
+            self.weight_num_holdout,
+            nbins=30,
+            plotRange=[0.0, ratio_max],
+            holdout_index=0,
+            labels=(f"{self.sample_name[1]}", f"{self.sample_name[0]}"),
+            path_to_figures=self.path_to_figures,
+            ensemble_index=ensemble_index,
         )
 
-    def make_calib_plots(self, observable='score', nbins=10, ensemble_index=0):
-        '''
+    def make_calib_plots(self, observable="score", nbins=10, ensemble_index=0):
+        """
         Test the probability calibration of NN output
 
         observable: choose between 'score' for relative probability p_A/p_A+p_B, and 'llr' for log-likelihood ratio log p_A/p_B
-        '''
-        importlib.reload(sys.modules['nsbi_common_utils.plotting'])
-        from nsbi_common_utils.plotting import plot_calibration_curve, plot_calibration_curve_ratio
+        """
+        importlib.reload(sys.modules["nsbi_common_utils.plotting"])
+        from nsbi_common_utils.plotting import (
+            plot_calibration_curve,
+            plot_calibration_curve_ratio,
+        )
 
         # The calibration plotters expect scores in [0, 1] (plot_calibration_curve_ratio internally takes a logit, which is only well-defined on a score). Convert ratio -> score locally.
         score_den_training = self.ratio_den_training / (1.0 + self.ratio_den_training)
         score_num_training = self.ratio_num_training / (1.0 + self.ratio_num_training)
-        score_den_holdout  = self.ratio_den_holdout  / (1.0 + self.ratio_den_holdout)
-        score_num_holdout  = self.ratio_num_holdout  / (1.0 + self.ratio_num_holdout)
+        score_den_holdout = self.ratio_den_holdout / (1.0 + self.ratio_den_holdout)
+        score_num_holdout = self.ratio_num_holdout / (1.0 + self.ratio_num_holdout)
 
-        if observable=='score':
+        if observable == "score":
             # Plot Calibration curves - score function
-            plot_calibration_curve(score_den_training,
-                                   self.weight_den_training,
-                                   score_num_training,
-                                   self.weight_num_training,
-                                   score_den_holdout,
-                                   self.weight_den_holdout,
-                                   score_num_holdout,
-                                   self.weight_num_holdout,
-                                   self.path_to_figures,
-                                   nbins=nbins,
-                                   label="Calibration Curve - "+str(self.sample_name[0]), ensemble_index = ensemble_index)
+            plot_calibration_curve(
+                score_den_training,
+                self.weight_den_training,
+                score_num_training,
+                self.weight_num_training,
+                score_den_holdout,
+                self.weight_den_holdout,
+                score_num_holdout,
+                self.weight_num_holdout,
+                self.path_to_figures,
+                nbins=nbins,
+                label="Calibration Curve - " + str(self.sample_name[0]),
+                ensemble_index=ensemble_index,
+            )
 
-        elif observable=='llr':
+        elif observable == "llr":
             # Plot Calibration curves - nll function
-            plot_calibration_curve_ratio(self.ratio_den_training,
-                                        self.weight_den_training,
-                                        self.ratio_num_training,
-                                        self.weight_num_training,
-                                        self.ratio_den_holdout,
-                                        self.weight_den_holdout,
-                                        self.ratio_num_holdout,
-                                        self.weight_num_holdout,
-                                        self.path_to_figures,
-                                        nbins=nbins,
-                                        label="Calibration Curve - "+str(self.sample_name[0]), ensemble_index=ensemble_index)
+            plot_calibration_curve_ratio(
+                self.ratio_den_training,
+                self.weight_den_training,
+                self.ratio_num_training,
+                self.weight_num_training,
+                self.ratio_den_holdout,
+                self.weight_den_holdout,
+                self.ratio_num_holdout,
+                self.weight_num_holdout,
+                self.path_to_figures,
+                nbins=nbins,
+                label="Calibration Curve - " + str(self.sample_name[0]),
+                ensemble_index=ensemble_index,
+            )
 
         else:
-            raise Exception("observable not recognized - choose between score and llr options")
+            raise Exception(
+                "observable not recognized - choose between score and llr options"
+            )
 
     def make_reweighted_plots(self, variables, scale, num_bins, ensemble_index=0):
-        '''
+        """
         Test the quality of the NN predicted density ratios using a reweighting check p_A/p_B * p_B ~ p_A
 
         variables: list of variables to plot
         scale: linear or log y-axis scales
         num_bins: number of bins in the reweighting diagnostic plot
-        '''
+        """
 
         plot_reweighted(
-            self.dataset_training, self.ratio_den_training, self.weight_den_training, self.ratio_num_training, self.weight_num_training,
-            self.dataset_holdout, self.ratio_den_holdout, self.weight_den_holdout, self.ratio_num_holdout, self.weight_num_holdout,
-            variables=variables, num=num_bins, sample_name=self.sample_name,
-            scale=scale, path_to_figures=self.path_to_figures,
-            label_left='Training Data Diagnostic', label_right='Holdout Data Diagnostic', ensemble_index = ensemble_index
+            self.dataset_training,
+            self.ratio_den_training,
+            self.weight_den_training,
+            self.ratio_num_training,
+            self.weight_num_training,
+            self.dataset_holdout,
+            self.ratio_den_holdout,
+            self.weight_den_holdout,
+            self.ratio_num_holdout,
+            self.weight_num_holdout,
+            variables=variables,
+            num=num_bins,
+            sample_name=self.sample_name,
+            scale=scale,
+            path_to_figures=self.path_to_figures,
+            label_left="Training Data Diagnostic",
+            label_right="Holdout Data Diagnostic",
+            ensemble_index=ensemble_index,
         )
 
-
     def test_normalization(self):
-        '''
+        """
         Test the normalisation condition :math:`\\int (p_A / p_B) \\, p_B \\, dx \\approx 1`.
 
         A value close to 1 indicates the density ratio is correctly normalised.
         Significant deviation suggests training instability or weight mis-normalisation.
-        '''
+        """
 
         # Normalized reference (denominator) hypothesis
-        weight_ref = self.weights[self.training_labels==0].copy()
+        weight_ref = self.weights[self.training_labels == 0].copy()
 
         # Calculate p_A/p_B for B hypothesis events. predict_with_model returns the ratio directly.
-        ratio_rwt = nsbi_common_utils.training.utils.predict_with_model(self.dataset[self.features],
-                                                            scaler = self.scaler,
-                                                            model = self.model_NN,
-                                                            calibration_model = self.histogram_calibrator,
-                                                            use_log_loss = self.use_log_loss)[self.training_labels==0]
+        ratio_rwt = nsbi_common_utils.training.utils.predict_with_model(
+            self.dataset[self.features],
+            scaler=self.scaler,
+            model=self.model_NN,
+            calibration_model=self.histogram_calibrator,
+            use_log_loss=self.use_log_loss,
+        )[self.training_labels == 0]
 
         logger.info(f"\n\n\nThe sum of PDFs is {np.sum(ratio_rwt * weight_ref)}\n\n")

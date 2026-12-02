@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 import matplotlib
+
 matplotlib.use("Agg")  # Non-interactive backend for headless CI execution
 import matplotlib.pyplot as plt
 
@@ -11,12 +12,13 @@ from nsbi_common_utils.inference import plot_NLL_scans
 # Tests for plot_NLL_scans
 # =====================================================================
 
+
 class TestPlotNLLScans:
 
     def test_plot_nll_scans_creation(self):
         """Test creating a plot with explicit label and axes."""
         fig, ax = plt.subplots()
-        
+
         scan_pts = [[0.0, 1.0, 2.0]]
         nll_vals = [[4.0, 0.0, 4.0]]
         labels = ["Stat + Syst"]
@@ -65,9 +67,11 @@ def test_plot_nll_scans_fallback_parameter_name(monkeypatch):
     assert ax.get_xlabel() == "fallback_param"
     plt.close(fig)
 
+
 # =====================================================================
 # Tests for inference class
 # =====================================================================
+
 
 class TestInference:
 
@@ -99,7 +103,7 @@ class TestInference:
     def test_profile_scan_without_stat_only(self, dummy_inference_setup):
         """Test scanning profile likelihood without stat-only option."""
         engine = dummy_inference_setup
-        
+
         scan_points, nll_values = engine.perform_profile_scan(
             parameter_name="mu",
             bound_range=(-1.0, 3.0),
@@ -114,12 +118,14 @@ class TestInference:
 
     def test_profile_scan_stat_only_raises_runtime_error(self, dummy_inference_setup):
         """
-        Verify perform_profile_scan raises RuntimeError if doStatOnly=True 
+        Verify perform_profile_scan raises RuntimeError if doStatOnly=True
         before perform_fit() has been executed.
         """
         engine = dummy_inference_setup
-        
-        with pytest.raises(RuntimeError, match="perform_fit\(\) must be called before doStatOnly=True"):
+
+        with pytest.raises(
+            RuntimeError, match="perform_fit\(\) must be called before doStatOnly=True"
+        ):
             engine.perform_profile_scan(
                 parameter_name="mu",
                 bound_range=(0.0, 2.0),
@@ -129,10 +135,10 @@ class TestInference:
     def test_profile_scan_with_stat_only(self, dummy_inference_setup):
         """Test full profile scan returning Stat+Syst and Stat-Only arrays."""
         engine = dummy_inference_setup
-        
+
         # 1. Execute global fit
         engine.perform_fit(fit_strategy=1)
-        
+
         # 2. Execute profile scan with doStatOnly=True
         pts, nll, pts_stat, nll_stat = engine.perform_profile_scan(
             parameter_name="mu",

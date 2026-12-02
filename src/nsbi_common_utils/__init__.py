@@ -1,14 +1,15 @@
 import importlib as _importlib
 
 __all__ = [
-    'configuration',
-    'datasets',
-    'training',
-    'plotting',
-    'inference',
-    'workspace_builder',
-    'models',
+    "configuration",
+    "datasets",
+    "training",
+    "plotting",
+    "inference",
+    "workspace_builder",
+    "models",
 ]
+
 
 def __getattr__(name):
     if name in __all__:
